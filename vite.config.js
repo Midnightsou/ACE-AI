@@ -5,41 +5,24 @@ import { fileURLToPath } from 'node:url'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), '')
-
-  const ocrKeyGuard = {
-    name: 'ocr-key-guard',
-    configureServer(server) {
-      server.middlewares.use('/api/ocr', (req, res, next) => {
-        if (req.method !== 'POST' || env.OCR_SPACE_API_KEY) {
-          next()
-          return
-        }
-
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({
-          IsErroredOnProcessing: true,
-          ErrorMessage: ['Set OCR_SPACE_API_KEY in .env.local, then restart the Vite server.'],
-        }))
-      })
-    },
-  }
+  const speechServiceUrl = env.LITEPARSE_URL || 'https://ace-ocr-server.onrender.com'
+  const proxyHeaders = { 'x-secret': env.LITEPARSE_SECRET || '' }
 
   return {
-    plugins: [ocrKeyGuard, react(), tailwindcss()],
+    plugins: [react(), tailwindcss()],
     server: {
       proxy: {
-        '/api/ocr': {
-          target: 'https://api.ocr.space',
+        '/api/tts': {
+          target: speechServiceUrl,
           changeOrigin: true,
-          rewrite: (path) => path.replace(/^\/api\/ocr/, '/parse/image'),
-          configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq) => {
-              if (env.OCR_SPACE_API_KEY) {
-                proxyReq.setHeader('apikey', env.OCR_SPACE_API_KEY)
-              }
-            })
-          },
+          rewrite: (path) => path.replace(/^\/api\/tts/, '/tts'),
+          headers: proxyHeaders,
+        },
+        '/api/ocr': {
+          target: speechServiceUrl,
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api\/ocr/, '/parse'),
+          headers: proxyHeaders,
         },
       },
     },

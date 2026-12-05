@@ -33,6 +33,27 @@ export function useVoiceCall() {
   const streamDoneRef = useRef(true)
   const speakerRef = useRef(null)
   const listenRef = useRef(() => {})
+  const listenRestartTimerRef = useRef(null)
+  const listeningUiTimerRef = useRef(null)
+  const suppressRestartRef = useRef(false)
+  const fallbackNoticeShownRef = useRef(false)
+  const retryCountRef = useRef(0)
+  const networkRetryCountRef = useRef(0)
+
+  const clearRecognitionTimers = useCallback(() => {
+    window.clearTimeout(listenRestartTimerRef.current)
+    window.clearTimeout(listeningUiTimerRef.current)
+    listenRestartTimerRef.current = null
+    listeningUiTimerRef.current = null
+  }, [])
+
+  const scheduleListen = useCallback((delay = 450) => {
+    window.clearTimeout(listenRestartTimerRef.current)
+    listenRestartTimerRef.current = window.setTimeout(() => {
+      listenRestartTimerRef.current = null
+      if (activeRef.current) listenRef.current()
+    }, delay)
+  }, [])
 
   useEffect(() => { loadVoices().then(setVoices) }, [])
 
@@ -44,8 +65,11 @@ export function useVoiceCall() {
       getLanguage: () => settingsRef.current.sttLang
         || defaultSttLang(useUserStore.getState().user?.profile?.language),
       onStart: () => setStatus('speaking'),
-      onFallbackNotice: setNotice,
-      onCloudSuccess: () => setNotice(''),
+      onFallbackNotice: (message) => {
+        if (fallbackNoticeShownRef.current) return
+        fallbackNoticeShownRef.current = true
+        setNotice(message)
+      },
       onIdle: () => {
         if (activeRef.current && streamDoneRef.current) listenRef.current()
       },
@@ -132,36 +156,87 @@ export function useVoiceCall() {
       streamDoneRef.current = true
       if (err.name === 'AbortError') return
       setError('Could not reach Ace. Check your connection.')
-      if (activeRef.current) setTimeout(() => listenRef.current(), 1200)
+      if (activeRef.current) scheduleListen(1200)
     }
-  }, [user, persist])
+  }, [user, persist, scheduleListen])
 
   const listen = useCallback(() => {
     if (!activeRef.current || !sttSupported) return
+    window.clearTimeout(listenRestartTimerRef.current)
+    listenRestartTimerRef.current = null
     setError('')
-    setStatus('listening')
     setInterim('')
 
-    const rec = createRecognizer({
+    let rec
+    rec = createRecognizer({
       lang: settingsRef.current.sttLang || defaultSttLang(user?.profile?.language),
-      onInterim: setInterim,
+      onStart: () => {
+        window.clearTimeout(listeningUiTimerRef.current)
+        listeningUiTimerRef.current = window.setTimeout(() => {
+          listeningUiTimerRef.current = null
+          if (activeRef.current) setStatus('listening')
+        }, 220)
+      },
+      onInterim: (value) => {
+        setInterim(value)
+        if (value) {
+          retryCountRef.current = 0
+          networkRetryCountRef.current = 0
+          window.clearTimeout(listeningUiTimerRef.current)
+          listeningUiTimerRef.current = null
+          setStatus('listening')
+        }
+      },
       onError: (code) => {
+        window.clearTimeout(listeningUiTimerRef.current)
+        listeningUiTimerRef.current = null
+        if (!activeRef.current || (code === 'aborted' && suppressRestartRef.current)) return
+
         if (code === 'not-allowed' || code === 'service-not-allowed') {
+          clearRecognitionTimers()
           setError('Microphone blocked. Allow mic access in your browser settings.')
           activeRef.current = false
+          setStatus('idle')
         } else if (code === 'language-not-supported') {
           setError('That language is not supported by your browser. Try English (Nigeria).')
+          activeRef.current = false
+          setStatus('idle')
+        } else if (code === 'network') {
+          networkRetryCountRef.current += 1
+          if (networkRetryCountRef.current >= 2) {
+            clearRecognitionTimers()
+            setError('Browser speech recognition is blocked in Brave. Switch to Chrome or use text/mic recording.')
+            activeRef.current = false
+            setStatus('idle')
+          } else {
+            setError('Voice connection interrupted. Reconnecting…')
+          }
         }
       },
       onEnd: (finalText) => {
+        window.clearTimeout(listeningUiTimerRef.current)
+        listeningUiTimerRef.current = null
+        if (recRef.current === rec) recRef.current = null
+        if (suppressRestartRef.current) {
+          suppressRestartRef.current = false
+          return
+        }
         if (!activeRef.current) return
         if (finalText) handleUserText(finalText)
-        else setTimeout(() => activeRef.current && listenRef.current(), 300)
+        else {
+          const delay = Math.min(600 * (2 ** retryCountRef.current), 4800)
+          retryCountRef.current += 1
+          scheduleListen(delay)
+        }
       },
     })
     recRef.current = rec
-    try { rec.start() } catch { /* already started */ }
-  }, [handleUserText, user?.profile?.language])
+    try {
+      rec.start()
+    } catch {
+      scheduleListen(450)
+    }
+  }, [clearRecognitionTimers, handleUserText, scheduleListen, user?.profile?.language])
 
   useEffect(() => {
     listenRef.current = listen
@@ -172,31 +247,44 @@ export function useVoiceCall() {
       setError('Voice input is not supported in this browser. Use Chrome, Edge or Safari.')
       return
     }
+    clearRecognitionTimers()
+    suppressRestartRef.current = false
+    fallbackNoticeShownRef.current = false
+    retryCountRef.current = 0
+    networkRetryCountRef.current = 0
+    setNotice('')
     activeRef.current = true
     listen()
-  }, [listen])
+  }, [clearRecognitionTimers, listen])
 
   // Tap the orb: cut Ace off and talk
   const interrupt = useCallback(() => {
+    clearRecognitionTimers()
     abortRef.current?.abort()
-    speakerRef.current.stop()
+    speakerRef.current?.stop()
     streamDoneRef.current = true
-    recRef.current?.abort()
+    if (recRef.current) {
+      suppressRestartRef.current = true
+      recRef.current.abort()
+    }
     activeRef.current = true
-    setTimeout(listen, 200)
-  }, [listen])
+    scheduleListen(450)
+  }, [clearRecognitionTimers, scheduleListen])
 
   const end = useCallback(() => {
+    clearRecognitionTimers()
     activeRef.current = false
     abortRef.current?.abort()
-    speakerRef.current.stop()
+    speakerRef.current?.stop()
+    suppressRestartRef.current = true
     recRef.current?.abort()
+    recRef.current = null
     setStatus('idle')
-  }, [])
+  }, [clearRecognitionTimers])
 
   const previewVoice = useCallback((text) => {
-    speakerRef.current.stop()
-    speakerRef.current.speak(text)
+    speakerRef.current?.stop()
+    speakerRef.current?.speak(text)
   }, [])
 
   useEffect(() => end, [end])

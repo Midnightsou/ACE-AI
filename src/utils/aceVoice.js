@@ -144,6 +144,7 @@ export function createAceSpeaker({
   function speakOnDevice(text, settings) {
     return new Promise((resolve) => {
       if (typeof window === 'undefined' || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+        onFallbackNotice?.('Device speech is unavailable')
         resolve()
         return
       }

@@ -44,7 +44,7 @@ export function saveVoiceSettings(s) {
 }
 
 // ── Speech to text ─────────────────────────────────────
-export function createRecognizer({ lang, continuous = false, onInterim, onError, onEnd }) {
+export function createRecognizer({ lang, continuous = false, onStart, onInterim, onError, onEnd }) {
   if (!SR) return null
   const rec = new SR()
   rec.lang = lang
@@ -52,6 +52,7 @@ export function createRecognizer({ lang, continuous = false, onInterim, onError,
   rec.interimResults = true
   rec.maxAlternatives = 1
 
+  rec.onstart = () => onStart?.()
   let finalText = ''
   rec.onresult = (e) => {
     let interim = ''

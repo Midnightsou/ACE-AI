@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useVoiceCall } from '../../hooks/useVoiceCall'
 import { VOICE_PRESETS, STT_LANGS } from '../../services/voice'
+import { detectEmotionFromText } from '../../utils/acyEmotion'
+import AcyMascot from '../AcyMascot'
 
 const LABELS = {
   idle: 'Starting...',
@@ -46,16 +48,21 @@ export default function VoiceCallMode({ onClose }) {
       </div>
 
       <div className="flex-1 flex flex-col items-center justify-center gap-8 px-6">
-        <button
-          onClick={call.interrupt}
-          className={`relative w-44 h-44 rounded-full ${call.status !== 'idle' ? 'animate-pulse' : ''}`}
-          style={{
-            background: 'radial-gradient(circle at 35% 30%, #7eaeff, #2952c4 55%, #0b1b4d)',
-            boxShadow: call.status === 'listening'
-              ? '0 0 80px 20px rgba(80,130,255,0.55)'
-              : '0 0 50px 10px rgba(60,100,220,0.35)',
-          }}
-          aria-label="Tap to interrupt and speak"
+        <AcyMascot
+          mood={
+            call.status === 'speaking'
+              ? detectEmotionFromText(call.reply)
+              : call.status === 'thinking'
+                ? (call.reply ? 'welcome' : 'thinking')
+                : call.status === 'listening'
+                  ? 'waving'
+                  : 'peeking'
+          }
+          size={150}
+          interactive
+          isTalking={call.status === 'speaking'}
+          disableShadow
+          onPoke={call.interrupt}
         />
 
         <div className="w-full max-w-xl rounded-2xl border border-zinc-700 bg-zinc-900/80 p-4 shadow-lg">

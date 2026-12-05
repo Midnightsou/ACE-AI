@@ -149,6 +149,8 @@ my-grim-tutor/
 
    Ace Live and Dojo Podcast use the same authenticated neural speech endpoint, with browser speech synthesis as a playback fallback. The Docker image includes `edge-tts`; its speech synthesis relies on Microsoft's online service, so availability and usage limits may change. Speech text is sent to the configured cloud speech service. Set `YARNGPT_URL` only to a compatible service implementing `POST /tts` with the same JSON request and MP3 response contract.
 
+   Vite proxies local `/api/tts` and `/api/ocr` requests to the configured LiteParse service. Add the same `LITEPARSE_SECRET` to `.env.local`; Vite uses it server-side for proxy authentication and does not expose it to browser code.
+
 4. **Start the development server**
    ```bash
    npm run dev

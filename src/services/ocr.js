@@ -26,6 +26,8 @@ async function runOcr(file, engine) {
       throw new Error(msg || data.error || `OCR service returned ${res.status}`)
     }
 
+    if (typeof data.text === 'string') return data.text.trim()
+
     return (data.ParsedResults || [])
       .map((r) => r.ParsedText || '')
       .join('\n')

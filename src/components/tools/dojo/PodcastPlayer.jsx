@@ -1,89 +1,166 @@
 import { useState, useEffect, useRef } from 'react'
-import { getAvailableVoices, pickVoices, speakSegment } from '../../../services/podcast'
+import { getAvailableVoices, pickVoices } from '../../../services/podcast'
+import { buildDojoPodcastMp3, createAceSpeaker } from '../../../utils/aceVoice'
 
 export default function PodcastPlayer({ segments }) {
   const [voices, setVoices] = useState({ alex: null, sam: null })
   const [currentIndex, setCurrentIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [notice, setNotice] = useState('')
+  const [mp3Blob, setMp3Blob] = useState(null)
+  const [mp3Loading, setMp3Loading] = useState(false)
+  const [mp3Progress, setMp3Progress] = useState(0)
+  const [actionMessage, setActionMessage] = useState('')
   const playingRef = useRef(false)
-  const currentRef = useRef(0)
+  const playbackIdRef = useRef(0)
+  const voicesRef = useRef(voices)
+  const speakerRef = useRef(null)
 
   useEffect(() => {
+    voicesRef.current = voices
+  }, [voices])
+
+  useEffect(() => {
+    speakerRef.current = createAceSpeaker({
+      getSettings: () => ({ presetId: 'natural', rate: 1 }),
+      getLanguage: () => 'en-NG',
+      onFallbackNotice: setNotice,
+      onCloudSuccess: () => setNotice(''),
+    })
     getAvailableVoices().then((all) => {
       const picked = pickVoices(all)
+      voicesRef.current = picked
       setVoices(picked)
       setLoading(false)
     })
 
     return () => {
-      window.speechSynthesis.cancel()
+      speakerRef.current?.stop()
       playingRef.current = false
     }
   }, [])
 
   async function playFrom(index) {
+    const playbackId = ++playbackIdRef.current
+    playingRef.current = true
+    setPlaying(true)
+
     if (index >= segments.length) {
       setPlaying(false)
       playingRef.current = false
       setCurrentIndex(0)
-      currentRef.current = 0
       return
     }
 
-    playingRef.current = true
-    setCurrentIndex(index)
-    currentRef.current = index
+    for (let segmentIndex = index; segmentIndex < segments.length; segmentIndex += 1) {
+      if (playbackId !== playbackIdRef.current || !playingRef.current) return
+      setCurrentIndex(segmentIndex)
 
-    const seg = segments[index]
-    const voice = seg.speaker === 'ALEX' ? voices.alex : voices.sam
-    const pitch = seg.speaker === 'ALEX' ? 1.1 : 0.9
-    const rate = seg.speaker === 'ALEX' ? 0.95 : 0.9
-
-    try {
-      await speakSegment(seg.text, voice, rate, pitch)
-      if (playingRef.current) {
-        await playFrom(currentRef.current + 1)
+      const segment = segments[segmentIndex]
+      const isAlex = segment.speaker === 'ALEX'
+      const deviceVoice = isAlex ? voicesRef.current.alex : voicesRef.current.sam
+      try {
+        await speakerRef.current.speak(segment.text, {
+          language: 'en-NG',
+          voice: isAlex ? 'en-NG-EzinneNeural' : 'en-NG-AbeoNeural',
+          deviceVoiceURI: deviceVoice?.voiceURI,
+          rate: isAlex ? '-5%' : '-10%',
+        })
+      } catch {
+        setActionMessage('Could not play this podcast segment.')
+        playingRef.current = false
+        setPlaying(false)
+        return
       }
-    } catch {
-      setPlaying(false)
+    }
+
+    if (playbackId === playbackIdRef.current) {
       playingRef.current = false
+      setPlaying(false)
+      setCurrentIndex(0)
     }
   }
 
   function handlePlay() {
     if (playing) {
-      window.speechSynthesis.cancel()
+      playbackIdRef.current += 1
+      speakerRef.current?.stop()
       setPlaying(false)
       playingRef.current = false
     } else {
-      setPlaying(true)
       playFrom(currentIndex)
     }
   }
 
   function handleSkipBack() {
     const newIndex = Math.max(0, currentIndex - 1)
-    window.speechSynthesis.cancel()
+    const resume = playingRef.current
+    playbackIdRef.current += 1
+    speakerRef.current?.stop()
     setCurrentIndex(newIndex)
-    currentRef.current = newIndex
-    if (playing) playFrom(newIndex)
+    if (resume) playFrom(newIndex)
   }
 
   function handleSkipForward() {
     const newIndex = Math.min(segments.length - 1, currentIndex + 1)
-    window.speechSynthesis.cancel()
+    const resume = playingRef.current
+    playbackIdRef.current += 1
+    speakerRef.current?.stop()
     setCurrentIndex(newIndex)
-    currentRef.current = newIndex
-    if (playing) playFrom(newIndex)
+    if (resume) playFrom(newIndex)
   }
 
   function handleJump(index) {
-    window.speechSynthesis.cancel()
+    playbackIdRef.current += 1
+    speakerRef.current?.stop()
     setCurrentIndex(index)
-    currentRef.current = index
-    if (!playing) setPlaying(true)
     playFrom(index)
+  }
+
+  async function handleGenerateMp3() {
+    setMp3Loading(true)
+    setMp3Progress(0)
+    setActionMessage('')
+    try {
+      const blob = await buildDojoPodcastMp3(segments, {
+        language: 'en-NG',
+        onProgress: (completed, total) => setMp3Progress(Math.round((completed / total) * 100)),
+      })
+      setMp3Blob(blob)
+      setActionMessage('Podcast MP3 is ready.')
+    } catch (error) {
+      setActionMessage(error.message || 'Could not generate the podcast MP3. Check your connection.')
+    } finally {
+      setMp3Loading(false)
+    }
+  }
+
+  function downloadMp3() {
+    if (!mp3Blob) return
+    const url = URL.createObjectURL(mp3Blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'ace-dojo-podcast.mp3'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  async function shareMp3() {
+    if (!mp3Blob) return
+    const file = new File([mp3Blob], 'ace-dojo-podcast.mp3', { type: 'audio/mpeg' })
+    if (!navigator.share || !navigator.canShare?.({ files: [file] })) {
+      downloadMp3()
+      setActionMessage('MP3 downloaded. Attach it in WhatsApp to share.')
+      return
+    }
+
+    try {
+      await navigator.share({ title: 'Ace Dojo Podcast', files: [file] })
+      setActionMessage('')
+    } catch (error) {
+      if (error.name !== 'AbortError') setActionMessage('Could not open the share sheet.')
+    }
   }
 
   const current = segments[currentIndex]
@@ -101,6 +178,10 @@ export default function PodcastPlayer({ segments }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {notice && <p className="text-xs text-amber-700">{notice}</p>}
+      <p className="text-xs text-zinc-400">
+        Neural audio sends podcast script text to the configured cloud speech service.
+      </p>
 
       {/* Now speaking */}
       <div className={`rounded-2xl p-4 border ${isAlex ? 'bg-violet-50 border-violet-200' : 'bg-zinc-50 border-zinc-200'}`}>
@@ -187,10 +268,33 @@ export default function PodcastPlayer({ segments }) {
 
       {/* Voice info */}
       <div className="flex items-center justify-center gap-4 text-xs text-zinc-400">
-        <span>Alex → {voices.alex?.name || 'Default'}</span>
+        <span>Alex → Nigerian neural voice</span>
         <span>·</span>
-        <span>Sam → {voices.sam?.name || 'Default'}</span>
+        <span>Sam → Nigerian neural voice</span>
       </div>
+
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {!mp3Blob ? (
+          <button
+            type="button"
+            onClick={handleGenerateMp3}
+            disabled={mp3Loading}
+            className="min-h-10 rounded-xl bg-violet-600 px-4 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+          >
+            {mp3Loading ? `Generating MP3 ${mp3Progress}%` : 'Generate MP3'}
+          </button>
+        ) : (
+          <>
+            <button type="button" onClick={downloadMp3} className="min-h-10 rounded-xl border border-zinc-200 px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50">
+              Download MP3
+            </button>
+            <button type="button" onClick={shareMp3} className="min-h-10 rounded-xl border border-zinc-200 px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50">
+              Share MP3
+            </button>
+          </>
+        )}
+      </div>
+      {actionMessage && <p role="status" className="text-center text-xs text-zinc-500">{actionMessage}</p>}
 
       {/* Segment list */}
       <div className="flex flex-col gap-1 max-h-48 overflow-y-auto">

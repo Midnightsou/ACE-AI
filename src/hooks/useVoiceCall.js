@@ -6,13 +6,14 @@ import { streamCompletion, MODELS } from '../services/deepseekClient'
 import { buildSystemPrompt } from '../prompts/systemPrompt'
 import { reserveMessageSlot, createConversation, saveMessage } from '../services/memory'
 import {
-  createRecognizer, createSpeaker, takeSpeakable, loadVoices,
+  createRecognizer, takeSpeakable, loadVoices,
   loadVoiceSettings, saveVoiceSettings, defaultSttLang, sttSupported,
 } from '../services/voice'
+import { createAceSpeaker } from '../utils/aceVoice'
 
 const VOICE_RULES = `
 
-VOICE CALL MODE: You are speaking out loud on a phone call. Reply in 1 to 3 short, natural spoken sentences unless the user asks for detail. No lists, no markdown, no symbols, no URLs. If the user speaks Pidgin, Yoruba or Hausa, answer in the same language.`
+ACE LIVE MODE: You are speaking aloud. Reply in 1 to 3 short, natural spoken sentences unless the user asks for detail. No lists, no markdown, no symbols, no URLs. If the user speaks Pidgin, Yoruba or Hausa, answer in the same language.`
 
 export function useVoiceCall() {
   const user = useUserStore((s) => s.user)
@@ -21,6 +22,7 @@ export function useVoiceCall() {
   const [transcript, setTranscript] = useState('')
   const [reply, setReply] = useState('')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [voices, setVoices] = useState([])
   const [settings, setSettingsState] = useState(loadVoiceSettings)
 
@@ -37,13 +39,18 @@ export function useVoiceCall() {
   const sttLang = settings.sttLang || defaultSttLang(user?.profile?.language)
 
   useEffect(() => {
-    speakerRef.current = createSpeaker({
+    speakerRef.current = createAceSpeaker({
       getSettings: () => settingsRef.current,
+      getLanguage: () => settingsRef.current.sttLang
+        || defaultSttLang(useUserStore.getState().user?.profile?.language),
       onStart: () => setStatus('speaking'),
+      onFallbackNotice: setNotice,
+      onCloudSuccess: () => setNotice(''),
       onIdle: () => {
         if (activeRef.current && streamDoneRef.current) listenRef.current()
       },
     })
+    return () => speakerRef.current?.stop()
   }, [])
 
   function updateSettings(patch) {
@@ -195,7 +202,7 @@ export function useVoiceCall() {
   useEffect(() => end, [end])
 
   return {
-    status, interim, transcript, reply, error, voices, settings, sttLang,
+    status, interim, transcript, reply, error, notice, voices, settings, sttLang,
     start, end, interrupt, updateSettings, previewVoice,
   }
 }

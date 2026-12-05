@@ -84,17 +84,6 @@ export function loadVoices() {
   })
 }
 
-function pickVoice(settings) {
-  if (!voiceCache.length) return null
-  if (settings.voiceURI) {
-    const exact = voiceCache.find((v) => v.voiceURI === settings.voiceURI)
-    if (exact) return exact
-  }
-  return voiceCache.find((v) => v.lang === 'en-NG') ||
-    voiceCache.find((v) => v.lang.startsWith('en')) ||
-    voiceCache[0]
-}
-
 // ── Text prep ──────────────────────────────────────────
 export function cleanForSpeech(text) {
   return text
@@ -120,49 +109,4 @@ export function takeSpeakable(buffer) {
     last = m.index + m[0].length
   }
   return { sentences, consumed: last }
-}
-
-// ── Speaker with queue (avoids Chrome's long-utterance cutoff) ──
-export function createSpeaker({ getSettings, onStart, onIdle }) {
-  let queue = []
-  let busy = false
-  let gen = 0
-
-  function next() {
-    const myGen = gen
-    const text = queue.shift()
-    if (!text) {
-      busy = false
-      onIdle?.()
-      return
-    }
-    busy = true
-    const s = getSettings()
-    const preset = VOICE_PRESETS.find((p) => p.id === s.presetId) || VOICE_PRESETS[0]
-    const u = new SpeechSynthesisUtterance(text)
-    const voice = pickVoice(s)
-    if (voice) { u.voice = voice; u.lang = voice.lang }
-    u.rate = preset.rate * (s.rate || 1)
-    u.pitch = preset.pitch
-    u.onstart = () => { if (myGen === gen) onStart?.() }
-    u.onend = () => { if (myGen === gen) next() }
-    u.onerror = () => { if (myGen === gen) next() }
-    window.speechSynthesis.speak(u)
-  }
-
-  return {
-    speak(raw) {
-      const text = cleanForSpeech(raw)
-      if (!text || !ttsSupported) return
-      queue.push(text)
-      if (!busy) next()
-    },
-    stop() {
-      gen++
-      queue = []
-      busy = false
-      if (ttsSupported) window.speechSynthesis.cancel()
-    },
-    isBusy: () => busy || queue.length > 0,
-  }
 }

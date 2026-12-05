@@ -31,7 +31,12 @@ export default function VoiceCallMode({ onClose }) {
   return (
     <div className="fixed inset-0 z-50 bg-black text-white flex flex-col">
       <div className="flex items-center justify-between px-5 py-4">
-        <p className="text-sm text-zinc-400">Voice call</p>
+        <div>
+          <p className="text-sm text-zinc-400">Ace Live</p>
+          <p className="mt-1 text-[11px] text-zinc-500">
+            Reply text is sent to the configured cloud speech service; device speech is the fallback.
+          </p>
+        </div>
         <button
           onClick={() => setShowVoices((v) => !v)}
           className="text-xs px-3 py-1.5 rounded-full border border-zinc-700 text-zinc-300 hover:bg-zinc-900"
@@ -77,6 +82,7 @@ export default function VoiceCallMode({ onClose }) {
               </p>
             </div>
             {call.error && <p className="text-sm text-red-400">{call.error}</p>}
+            {call.notice && <p className="text-xs text-amber-300">{call.notice}</p>}
           </div>
         </div>
       </div>
@@ -85,7 +91,7 @@ export default function VoiceCallMode({ onClose }) {
         <button
           onClick={handleEnd}
           className="w-14 h-14 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center"
-          aria-label="End call"
+          aria-label="End Ace Live"
         >
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round">
             <path d="M18 6L6 18M6 6l12 12" />
@@ -96,7 +102,10 @@ export default function VoiceCallMode({ onClose }) {
       {showVoices && (
         <div className="absolute inset-x-0 bottom-0 max-h-[70%] overflow-y-auto bg-zinc-950 border-t border-zinc-800 rounded-t-3xl p-5">
           <div className="flex items-center justify-between mb-4">
-            <p className="font-semibold">Choose a voice</p>
+            <div>
+              <p className="font-semibold">Voice settings</p>
+              <p className="mt-1 text-xs text-zinc-500">Neural replies use the configured cloud speech service; device voices are used if it is unavailable.</p>
+            </div>
             <button onClick={() => setShowVoices(false)} className="text-sm text-zinc-400">Done</button>
           </div>
 

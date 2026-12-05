@@ -23,6 +23,11 @@ export function parsePodcastScript(script) {
 
 export function getAvailableVoices() {
   return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) {
+      resolve([])
+      return
+    }
+
     const voices = window.speechSynthesis.getVoices()
 
     if (voices.length) {
@@ -61,24 +66,6 @@ export function pickVoices(voices) {
     english[0]
 
   return { alex: female, sam: male }
-}
-
-export function speakSegment(text, voice, rate = 0.95, pitch = 1) {
-  return new Promise((resolve, reject) => {
-    window.speechSynthesis.cancel()
-
-    const utterance = new SpeechSynthesisUtterance(text)
-
-    if (voice) utterance.voice = voice
-
-    utterance.rate = rate
-    utterance.pitch = pitch
-
-    utterance.onend = resolve
-    utterance.onerror = reject
-
-    window.speechSynthesis.speak(utterance)
-  })
 }
 
 // ─────────────────────────────────────────────

@@ -138,8 +138,16 @@ my-grim-tutor/
    VITE_DEEPSEEK_API_KEY=your_deepseek_api_key
    VITE_ELEVENLABS_API_KEY=your_elevenlabs_api_key
    OCR_SPACE_API_KEY=your_ocr_space_api_key
+   LITEPARSE_URL=https://your-liteparse-service.example.com
+   LITEPARSE_SECRET=your_shared_liteparse_secret
+   # Optional compatible neural TTS endpoint; defaults to LITEPARSE_URL
+   YARNGPT_URL=
    ```
    OCR processing uses this server-side key. Add it to the Vercel project environment variables for production; do not use a `VITE_` prefix. Main chat image attachments are analyzed visually and do not require OCR.
+
+   The image OCR API tries the LiteParse container first and falls back to OCR.Space. Deploy the root `Dockerfile` and `server.py` to a Docker host, set `LITEPARSE_SECRET` on that service and in Vercel, and set `LITEPARSE_URL` in Vercel to the service URL. OCR image uploads are limited to 5 MB and compressed for the OCR.Space fallback. PDF uploads stay on their existing dedicated PDF extraction paths.
+
+   Ace Live and Dojo Podcast use the same authenticated neural speech endpoint, with browser speech synthesis as a playback fallback. The Docker image includes `edge-tts`; its speech synthesis relies on Microsoft's online service, so availability and usage limits may change. Speech text is sent to the configured cloud speech service. Set `YARNGPT_URL` only to a compatible service implementing `POST /tts` with the same JSON request and MP3 response contract.
 
 4. **Start the development server**
    ```bash

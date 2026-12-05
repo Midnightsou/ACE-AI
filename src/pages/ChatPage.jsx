@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import ChatWindow from '../components/chat/ChatWindow'
 import Sidebar from '../components/sidebar/Sidebar'
-import GrimMascot from '../components/GrimMascot'
-
 export default function ChatPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   return (
@@ -16,7 +14,6 @@ export default function ChatPage() {
             </svg>
           </button>
           <div className="flex flex-1 items-center justify-center gap-1.5">
-            <GrimMascot mood="happy" size={30} animate={false} />
             <span className="text-sm font-semibold text-zinc-900">Ace</span>
           </div>
           <div className="w-11" />

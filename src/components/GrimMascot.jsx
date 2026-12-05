@@ -1,3 +1,3 @@
-// Back-compat shim — GrimMascot now lives in ./mascot/GrimMascot.jsx
-// (new kit path: src/components/mascot/GrimMascot.jsx + grim.css)
-export { default } from './mascot/GrimMascot'
+// Compatibility export for existing GrimMascot imports.
+// The current mascot design is Acy; this keeps older import sites working.
+export { default } from './AcyMascot'

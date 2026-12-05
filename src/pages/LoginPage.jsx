@@ -5,7 +5,7 @@ import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
 import AuthLayout, { FieldError, ButtonSpinner, GoogleMark } from '../components/auth/AuthLayout'
 import ForgotPasswordModal from '../components/auth/ForgotPasswordModal'
-import GrimMascot from '../components/GrimMascot'
+import AcyMascot from '../components/AcyMascot'
 import { authMessage, isSilent } from '../lib/authErrors'
 
 const emailProps = { inputMode: 'email', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false }
@@ -20,7 +20,6 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(null)
   const [showForgot, setShowForgot] = useState(false)
   const loading = busy !== null
-  const mood = error ? 'oops' : busy ? 'think' : 'welcome'
   if (user) return <Navigate to="/chat" replace />
   async function handleLogin(e) {
     e.preventDefault()
@@ -49,7 +48,7 @@ export default function LoginPage() {
   }
   const linkCls = 'font-semibold text-violet-600 hover:text-violet-700 hover:underline underline-offset-4 decoration-violet-200 transition-colors'
   return (
-    <AuthLayout eyebrow="Ace AI" title="Welcome back" subtitle="Log in to pick up where you left off" mascot={<GrimMascot mood={mood} size={104} />} footer={<p className="text-center text-[13.5px] text-zinc-500">No account? <Link to="/signup" className={linkCls}>Sign up free</Link></p>}>
+    <AuthLayout eyebrow="Ace AI" title="Welcome back" subtitle="Log in to pick up where you left off" mascot={<div className="hidden md:flex justify-center mb-4"><AcyMascot mood="welcome" size={120} interactive /></div>} footer={<p className="text-center text-[13.5px] text-zinc-500">No account? <Link to="/signup" className={linkCls}>Sign up free</Link></p>}>
       <div className="flex flex-col gap-4">
         <Button type="button" variant="ghost" onClick={handleGoogle} disabled={loading}>
           {busy === 'google' ? <ButtonSpinner /> : <GoogleMark />}

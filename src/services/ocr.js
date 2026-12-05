@@ -1,34 +1,7 @@
-const MAX_BYTES = 900 * 1024
-const MAX_SIDE = 2200
+import { prepareOcrFile } from '../utils/prepareOcrFile'
 
 function endpoint() {
   return '/api/ocr'
-}
-
-async function shrinkImage(file) {
-  if (file.size <= MAX_BYTES && /jpe?g/.test(file.type)) return file
-
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-  let scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
-  let quality = 0.85
-
-  for (let i = 0; i < 8; i++) {
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.round(bitmap.width * scale)
-    canvas.height = Math.round(bitmap.height * scale)
-    const ctx = canvas.getContext('2d')
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-
-    const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality))
-    if (blob && blob.size <= MAX_BYTES) {
-      return new File([blob], 'scan.jpg', { type: 'image/jpeg' })
-    }
-    scale *= 0.85
-    quality = Math.max(0.5, quality - 0.08)
-  }
-  throw new Error('Image is too large to process. Try a smaller photo.')
 }
 
 async function runOcr(file, engine) {
@@ -65,7 +38,7 @@ async function runOcr(file, engine) {
 
 export async function extractTextFromImage(file, onProgress) {
   onProgress?.(10)
-  const small = await shrinkImage(file)
+  const small = await prepareOcrFile(file)
   onProgress?.(35)
 
   let text = ''

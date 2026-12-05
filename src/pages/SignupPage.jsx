@@ -4,7 +4,7 @@ import { useAuth } from '../hooks/useAuth'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
 import AuthLayout, { FieldError, ButtonSpinner, GoogleMark } from '../components/auth/AuthLayout'
-import GrimMascot from '../components/GrimMascot'
+import AcyMascot from '../components/AcyMascot'
 import { authMessage, isSilent } from '../lib/authErrors'
 
 // Phone keyboards: no auto-capital, no autocorrect on emails
@@ -22,7 +22,6 @@ export default function SignupPage() {
   const [done, setDone] = useState(false)
   const loading = busy !== null || done
   const mismatch = confirm.length > 0 && confirm !== password
-  const mood = done ? 'celebrate' : error ? 'oops' : busy ? 'think' : 'happy'
 
   // Already signed in (e.g. back-button after Google redirect): skip the form.
   if (user && !done) return <Navigate to="/chat" replace />
@@ -59,7 +58,7 @@ export default function SignupPage() {
   }
   const linkCls = 'font-semibold text-violet-600 hover:text-violet-700 hover:underline underline-offset-4 decoration-violet-200 transition-colors'
   return (
-    <AuthLayout eyebrow="Ace AI" title={done ? "You're in!" : 'Create your account'} subtitle={done ? 'Taking you to Ace...' : 'Free to start. Takes under a minute.'} mascot={<GrimMascot mood={mood} size={104} />} footer={<p className="text-center text-[13.5px] text-zinc-500">Already have an account? <Link to="/login" className={linkCls}>Log in</Link></p>}>
+    <AuthLayout eyebrow="Ace AI" title={done ? "You're in!" : 'Create your account'} subtitle={done ? 'Taking you to Ace...' : 'Free to start. Takes under a minute.'} mascot={<div className="hidden md:flex justify-center mb-4"><AcyMascot mood="welcome" size={120} interactive /></div>} footer={<p className="text-center text-[13.5px] text-zinc-500">Already have an account? <Link to="/login" className={linkCls}>Log in</Link></p>}>
       <div className="flex flex-col gap-4">
         <Button type="button" variant="ghost" onClick={handleGoogle} disabled={loading}>
           {busy === 'google' ? <ButtonSpinner /> : <GoogleMark />}

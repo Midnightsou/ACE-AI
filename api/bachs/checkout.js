@@ -9,6 +9,12 @@ const PLANS = {
 
 const REQUEST_TIMEOUT_MS = 15000
 
+function normalizePlan(plan) {
+  if (plan === 'premium' || plan === 'premium_ngn' || plan === 'proPlus') return 'proPlus'
+  if (plan === 'pro_monthly_ngn' || plan === 'pro_monthly_usd') return 'pro'
+  return plan
+}
+
 function getBaseUrl(apiKey) {
   if (apiKey.startsWith('sk_live_')) return 'https://api.bachs.io'
   if (apiKey.startsWith('sk_sandbox_')) return 'https://sandbox-api.bachs.io'
@@ -41,13 +47,14 @@ export default async function handler(req, res) {
 
   const body = req.body || {}
   const { email, name, uid, bachsCustomerId, amountNgn } = body
-  const plan = body.planId || body.plan || 'pro'
+  const requestedPlan = body.planId || body.plan || 'pro'
+  const plan = normalizePlan(requestedPlan)
 
   if (!email || !uid) {
     return res.status(400).json({ error: 'Email and user ID are required' })
   }
 
-  const selected = PLANS[plan]
+  const selected = PLANS[requestedPlan]
   if (!selected) {
     return res.status(400).json({ error: 'Unknown plan' })
   }
@@ -109,9 +116,9 @@ export default async function handler(req, res) {
       })
     }
 
-    if (!data.checkout_url) {
+    if (!data.checkout_url || !data.checkout_id) {
       return res.status(502).json({
-        error: data.message || 'Bachs checkout response did not include a URL',
+        error: data.message || 'Bachs checkout response did not include a checkout ID and URL',
         code: data.error_code || null,
       })
     }

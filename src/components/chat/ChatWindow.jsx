@@ -6,7 +6,6 @@ import MessageBubble from './MessageBubble'
 import InputBar from './InputBar'
 import FileContextBanner from './FileContextBanner'
 import StreamingBubble from './StreamingBubble'
-import ThemeToggle from '../ui/ThemeToggle'
 import VoiceCallMode from '../voice/VoiceCallMode'
 import { MessageSkeleton } from '../ui/Skeleton'
 import { createShareLink } from '../../services/shareService'
@@ -113,7 +112,6 @@ export default function ChatWindow() {
           <p className="text-sm font-semibold text-zinc-900">Ace</p>
           <p className="text-xs text-zinc-400">{languageLabels[language]} mode</p>
         </div>
-        <ThemeToggle className="ml-auto" />
       </div>
 
       {/* File context banner */}

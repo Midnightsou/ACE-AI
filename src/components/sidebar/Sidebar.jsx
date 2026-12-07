@@ -14,11 +14,13 @@ import { useEmailStore } from '../../store/emailStore'
 import { useDojoStore } from '../../store/dojoStore'
 import { deleteConversation, renameConversation, loadConversations } from '../../services/memory'
 import { SidebarSkeleton } from '../ui/Skeleton'
+import { getUserPlan } from '../../config/pricing'
 import ConversationSearch from '../chat/ConversationSearch'
 import { ToolIcon, ChatIcon, PlusIcon, GridIcon, SearchIcon, DotsIcon, TrashIcon, EditIcon, ProfileIcon } from '../ui/ToolIcons'
 
 export default function Sidebar({ isOpen, onClose }) {
   const user = useUserStore((s) => s.user)
+  const plan = getUserPlan(user?.profile)
   const navigate = useNavigate()
   const location = useLocation()
   const { activeTool, setActiveTool } = useToolStore()
@@ -197,10 +199,10 @@ export default function Sidebar({ isOpen, onClose }) {
           </div>
 
           {/* Search button */}
-          <div className="px-3">
+          <div className="px-3 pb-2.5">
             <button
               onClick={() => setShowSearch(true)}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-zinc-700 hover:bg-zinc-800 transition-colors text-sm text-zinc-400 hover:text-white mt-2"
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-zinc-700 hover:bg-zinc-800 transition-colors text-sm text-zinc-400 hover:text-white"
             >
               <SearchIcon size={14} className="text-zinc-500" />
               Search
@@ -208,8 +210,7 @@ export default function Sidebar({ isOpen, onClose }) {
             </button>
           </div>
 
-          {/* Upgrade prompt for free users */}
-          {!user?.profile?.isPro && (
+          {plan.id === 'free' ? (
             <div className="px-3 pb-2">
               <button
                 onClick={() => { navigate('/pricing'); onClose() }}
@@ -220,6 +221,27 @@ export default function Sidebar({ isOpen, onClose }) {
                   <p className="text-sm font-medium text-violet-700">Upgrade to Pro</p>
                   <p className="text-xs text-violet-600/80">From ₦3,000/month</p>
                 </div>
+              </button>
+            </div>
+          ) : (
+            <div className="px-3 pb-2">
+              <button
+                onClick={() => { navigate('/profile'); onClose() }}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border transition-colors text-left
+                  ${plan.id === 'proPlus'
+                    ? 'bg-amber-500/10 hover:bg-amber-500/15 border-amber-500/20'
+                    : 'bg-violet-600/10 hover:bg-violet-600/15 border-violet-500/20'
+                  }`}
+              >
+                <div>
+                  <p className={`text-sm font-medium ${plan.id === 'proPlus' ? 'text-amber-700' : 'text-violet-700'}`}>
+                    {plan.name} plan
+                  </p>
+                  <p className={`text-xs ${plan.id === 'proPlus' ? 'text-amber-600/80' : 'text-violet-600/80'}`}>
+                    Manage plan
+                  </p>
+                </div>
+                <span aria-hidden="true" className="text-sm">{plan.id === 'proPlus' ? '✦' : '⭐'}</span>
               </button>
             </div>
           )}

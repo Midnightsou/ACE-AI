@@ -7,6 +7,7 @@ import Sidebar from '../components/sidebar/Sidebar'
 import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth'
 import { auth } from '../services/firebase'
 import ThemeToggle from '../components/ui/ThemeToggle'
+import { getUserPlan } from '../config/pricing'
 import { useToast } from '../components/ui/Toast'
 import GrimMascot from '../components/GrimMascot'
 
@@ -39,6 +40,7 @@ export default function ProfilePage() {
   const navigate = useNavigate()
   const { logout } = useAuth()
   const user = useUserStore((s) => s.user)
+  const plan = getUserPlan(user?.profile)
   const setUser = useUserStore((s) => s.setUser)
 
   const { toast } = useToast()
@@ -141,7 +143,6 @@ export default function ProfilePage() {
       <div className="flex flex-col flex-1 min-w-0 bg-zinc-50">
 
         {/* Header */}
-        <ThemeToggle />
         <div className="flex items-center gap-3 px-5 py-4 border-b border-zinc-100 bg-white flex-shrink-0">
           <button
             onClick={() => setSidebarOpen(true)}
@@ -177,13 +178,27 @@ export default function ProfilePage() {
                 </p>
                 <p className="text-sm text-zinc-400 mt-0.5">{user?.email}</p>
                 <span className={`inline-block mt-2 text-xs px-3 py-1 rounded-full font-medium
-                  ${user?.profile?.isPro
+                  ${plan.id === 'proPlus'
                     ? 'bg-amber-100 text-amber-700'
-                    : 'bg-zinc-100 text-zinc-500'
+                    : plan.id === 'pro'
+                      ? 'bg-violet-100 text-violet-700'
+                      : 'bg-zinc-100 text-zinc-500'
                   }`}
                 >
-                  {user?.profile?.isPro ? '⭐ Pro' : 'Free plan'}
+                  {plan.id === 'proPlus' ? '✦ Premium' : plan.id === 'pro' ? '⭐ Pro' : 'Free plan'}
                 </span>
+              </div>
+            </div>
+
+            {/* Appearance */}
+            <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-zinc-50">
+                <p className="text-sm font-semibold text-zinc-800">Appearance</p>
+                <p className="text-xs text-zinc-400 mt-0.5">Choose a light or dark theme</p>
+              </div>
+              <div className="px-5 py-4 flex items-center justify-between">
+                <p className="text-sm text-zinc-600">Theme</p>
+                <ThemeToggle />
               </div>
             </div>
 
@@ -248,16 +263,30 @@ export default function ProfilePage() {
             </div>
 
             {/* Plan info */}
-            <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-hidden">
+            <div className={`rounded-2xl border shadow-sm overflow-hidden
+              ${plan.id === 'proPlus'
+                ? 'bg-amber-50 border-amber-200'
+                : plan.id === 'pro'
+                  ? 'bg-violet-50 border-violet-200'
+                  : 'bg-white border-zinc-100'
+              }`}
+            >
               <div className="px-5 py-4 border-b border-zinc-50">
                 <p className="text-sm font-semibold text-zinc-800">Plan info</p>
               </div>
               <div className="p-5 flex flex-col gap-3">
-                <div className="rounded-xl bg-violet-50 border border-violet-100 px-4 py-3">
+                <div className={`rounded-xl border px-4 py-3
+                  ${plan.id === 'proPlus'
+                    ? 'bg-amber-100/70 border-amber-200'
+                    : plan.id === 'pro'
+                      ? 'bg-violet-100/70 border-violet-200'
+                      : 'bg-zinc-50 border-zinc-100'
+                  }`}
+                >
                   <p className="text-sm font-medium text-zinc-800">
-                    {user?.profile?.plan === 'proPlus'
+                    {plan.id === 'proPlus'
                       ? 'Premium — Unlimited everything'
-                      : user?.profile?.plan === 'pro' || user?.profile?.isPro
+                      : plan.id === 'pro'
                         ? 'Pro — 200 messages/day'
                         : 'Free — 20 messages, then a 5-hour cooldown'
                     }
@@ -265,9 +294,13 @@ export default function ProfilePage() {
                 </div>
                 <button
                   onClick={() => navigate('/pricing')}
-                  className="w-full py-3 bg-violet-600 hover:bg-violet-700 text-white text-sm font-medium rounded-xl transition-colors"
+                  className={`w-full py-3 text-white text-sm font-medium rounded-xl transition-colors
+                    ${plan.id === 'proPlus'
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-violet-600 hover:bg-violet-700'
+                    }`}
                 >
-                  {user?.profile?.isPro ? 'Manage subscription' : 'Upgrade to Pro'}
+                  {plan.id === 'free' ? 'Upgrade to Pro' : 'Manage plan'}
                 </button>
               </div>
             </div>

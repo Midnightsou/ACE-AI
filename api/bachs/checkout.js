@@ -1,41 +1,61 @@
-export const config = { runtime: 'edge' }
-
 const PLANS = {
-  pro: { mode: 'one_time', pricing: { currency: 'NGN', amount: '3000.00' } },
-  pro_monthly_ngn: { mode: 'one_time', pricing: { currency: 'NGN', amount: '3000.00' } },
-  premium: { mode: 'one_time', pricing: { currency: 'NGN', amount: '20000.00' } },
-  proPlus: { mode: 'one_time', pricing: { currency: 'NGN', amount: '20000.00' } },
-  premium_ngn: { mode: 'one_time', pricing: { currency: 'NGN', amount: '20000.00' } },
+  pro: { mode: 'one_time', amount: '3000.00' },
+  pro_monthly_ngn: { mode: 'one_time', amount: '3000.00' },
+  premium: { mode: 'one_time', amount: '20000.00' },
+  premium_ngn: { mode: 'one_time', amount: '20000.00' },
+  proPlus: { mode: 'one_time', amount: '20000.00' },
   pro_monthly_usd: { mode: 'subscription', productEnvKey: 'BACHS_PRO_MONTHLY_USD' },
 }
 
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
-  })
+const REQUEST_TIMEOUT_MS = 15000
+
+function getBaseUrl(apiKey) {
+  if (apiKey.startsWith('sk_live_')) return 'https://api.bachs.io'
+  if (apiKey.startsWith('sk_sandbox_')) return 'https://sandbox-api.bachs.io'
+  return null
 }
 
-export default async function handler(req) {
-  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+function parseUpstreamBody(rawText) {
+  try {
+    return JSON.parse(rawText)
+  } catch {
+    return { message: rawText.slice(0, 200) }
+  }
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' })
+  }
 
   const env = globalThis.process?.env || {}
-  const apiKey = env.BACHS_API_KEY
-  const baseUrl = (env.BACHS_API_URL || 'https://sandbox-api.bachs.io').replace(/\/$/, '')
-  if (!apiKey) return json({ error: 'BACHS_API_KEY is not configured' }, 503)
+  const apiKey = (env.BACHS_API_KEY || '').trim()
+  if (!apiKey) {
+    return res.status(503).json({ error: 'BACHS_API_KEY is not configured' })
+  }
 
-  let body
-  try { body = await req.json() } catch { return json({ error: 'Invalid JSON body' }, 400) }
+  const baseUrl = getBaseUrl(apiKey)
+  if (!baseUrl) {
+    return res.status(503).json({ error: 'BACHS_API_KEY must start with sk_live_ or sk_sandbox_' })
+  }
 
-  const { email, name, uid, bachsCustomerId, plan = 'pro_monthly_ngn' } = body
-  if (!email || !uid) return json({ error: 'Email and user ID are required' }, 400)
+  const body = req.body || {}
+  const { email, name, uid, bachsCustomerId, amountNgn } = body
+  const plan = body.planId || body.plan || 'pro'
+
+  if (!email || !uid) {
+    return res.status(400).json({ error: 'Email and user ID are required' })
+  }
+
   const selected = PLANS[plan]
-  if (!selected) return json({ error: 'Unknown plan' }, 400)
+  if (!selected) {
+    return res.status(400).json({ error: 'Unknown plan' })
+  }
 
   const appOrigin = env.BACHS_APP_ORIGIN || 'https://www.ace-ai.cv'
   const customer = bachsCustomerId
     ? { customer_id: bachsCustomerId }
-    : { email, ...(name?.trim() ? { name: name.trim() } : {}) }
+    : { email, ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}) }
 
   const payload = {
     customer,
@@ -47,30 +67,67 @@ export default async function handler(req) {
 
   if (selected.mode === 'subscription') {
     const productId = env[selected.productEnvKey]
-    if (!productId) return json({ error: 'USD recurring product is not configured' }, 503)
+    if (!productId) {
+      return res.status(503).json({ error: 'USD recurring product is not configured' })
+    }
     payload.product_cart = [{ product_id: productId, quantity: 1 }]
     payload.billing_currency = 'USD'
   } else {
-    payload.pricing = selected.pricing
+    // The catalog price is authoritative; never accept a client-supplied amount
+    // that could lower a Pro or Premium checkout.
+    const amount = Number(amountNgn)
+    if (amountNgn !== undefined && (!Number.isFinite(amount) || amount <= 0)) {
+      return res.status(400).json({ error: 'Invalid NGN amount' })
+    }
+    payload.pricing = {
+      currency: 'NGN',
+      amount: selected.amount,
+    }
   }
 
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+
   try {
-    const response = await fetch(`${baseUrl}/v1/checkout-sessions`, {
+    const upstream = await fetch(`${baseUrl}/v1/checkout-sessions`, {
       method: 'POST',
+      signal: controller.signal,
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(25000),
     })
-    const data = await response.json()
-    if (!response.ok) {
-      return json({ error: data.message || data.error || 'Could not start checkout' }, response.status)
+
+    const rawText = await upstream.text()
+    const data = parseUpstreamBody(rawText)
+
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({
+        error: data.message || data.error_code || data.error || `Bachs returned ${upstream.status}`,
+        code: data.error_code || null,
+      })
     }
-    if (!data.checkout_url) return json({ error: 'Checkout response did not include a URL' }, 502)
-    return json({ checkoutId: data.checkout_id, checkoutUrl: data.checkout_url })
-  } catch {
-    return json({ error: 'Bachs checkout timed out or failed' }, 504)
+
+    if (!data.checkout_url) {
+      return res.status(502).json({
+        error: data.message || 'Bachs checkout response did not include a URL',
+        code: data.error_code || null,
+      })
+    }
+
+    return res.status(200).json({
+      checkoutId: data.checkout_id,
+      checkoutUrl: data.checkout_url,
+    })
+  } catch (err) {
+    const timedOut = err?.name === 'AbortError'
+    return res.status(timedOut ? 504 : 502).json({
+      error: timedOut
+        ? `Timed out connecting to ${baseUrl}`
+        : err.message || 'Bachs checkout failed',
+    })
+  } finally {
+    clearTimeout(timeout)
   }
 }

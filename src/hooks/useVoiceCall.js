@@ -17,7 +17,7 @@ ACE LIVE MODE: You are speaking aloud. Reply in 1 to 3 short, natural spoken sen
 
 export function useVoiceCall() {
   const user = useUserStore((s) => s.user)
-  const [status, setStatus] = useState('idle') // idle | listening | thinking | speaking
+  const [status, setStatus] = useState('idle')
   const [interim, setInterim] = useState('')
   const [transcript, setTranscript] = useState('')
   const [reply, setReply] = useState('')
@@ -25,26 +25,46 @@ export function useVoiceCall() {
   const [notice, setNotice] = useState('')
   const [voices, setVoices] = useState([])
   const [settings, setSettingsState] = useState(loadVoiceSettings)
+  const [usingRecorder, setUsingRecorder] = useState(false)
 
   const settingsRef = useRef(settings)
   const activeRef = useRef(false)
   const recRef = useRef(null)
+  const mediaRecRef = useRef(null)
+  const mediaStreamRef = useRef(null)
+  const vadFrameRef = useRef(null)
+  const audioCtxRef = useRef(null)
   const abortRef = useRef(null)
   const streamDoneRef = useRef(true)
   const speakerRef = useRef(null)
   const listenRef = useRef(() => {})
   const listenRestartTimerRef = useRef(null)
-  const listeningUiTimerRef = useRef(null)
   const suppressRestartRef = useRef(false)
   const fallbackNoticeShownRef = useRef(false)
-  const retryCountRef = useRef(0)
-  const networkRetryCountRef = useRef(0)
+  const useRecorderFallbackRef = useRef(false)
+
+  const stopRecorder = useCallback(() => {
+    if (vadFrameRef.current) {
+      cancelAnimationFrame(vadFrameRef.current)
+      vadFrameRef.current = null
+    }
+    if (mediaRecRef.current && mediaRecRef.current.state !== 'inactive') {
+      try { mediaRecRef.current.stop() } catch {}
+    }
+    mediaRecRef.current = null
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop())
+      mediaStreamRef.current = null
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {})
+      audioCtxRef.current = null
+    }
+  }, [])
 
   const clearRecognitionTimers = useCallback(() => {
     window.clearTimeout(listenRestartTimerRef.current)
-    window.clearTimeout(listeningUiTimerRef.current)
     listenRestartTimerRef.current = null
-    listeningUiTimerRef.current = null
   }, [])
 
   const scheduleListen = useCallback((delay = 450) => {
@@ -71,11 +91,11 @@ export function useVoiceCall() {
         setNotice(message)
       },
       onIdle: () => {
-        if (activeRef.current && streamDoneRef.current) listenRef.current()
+        if (activeRef.current && streamDoneRef.current) scheduleListen(350)
       },
     })
     return () => speakerRef.current?.stop()
-  }, [])
+  }, [scheduleListen])
 
   function updateSettings(patch) {
     const merged = { ...settingsRef.current, ...patch }
@@ -102,10 +122,16 @@ export function useVoiceCall() {
   }, [user])
 
   const handleUserText = useCallback(async (text) => {
+    const clean = (text || '').trim()
+    if (!clean) {
+      if (activeRef.current) scheduleListen(400)
+      return
+    }
     setStatus('thinking')
     setInterim('')
-    setTranscript(text)
+    setTranscript(clean)
     setReply('')
+    setError('')
     const uid = user?.uid
     const speaker = speakerRef.current
 
@@ -130,7 +156,7 @@ export function useVoiceCall() {
         messages: [
           { role: 'system', content: buildSystemPrompt(user?.profile, chat.messages) + VOICE_RULES },
           ...history,
-          { role: 'user', content: text },
+          { role: 'user', content: clean },
         ],
         temperature: 0.6,
         maxTokens: 400,
@@ -138,7 +164,7 @@ export function useVoiceCall() {
         onChunk: (content) => {
           setReply(content)
           const { sentences, consumed } = takeSpeakable(content.slice(spokenLen))
-          sentences.forEach((s) => speaker.speak(s))
+          sentences.forEach((sentence) => speaker.speak(sentence))
           spokenLen += consumed
         },
       })
@@ -146,12 +172,12 @@ export function useVoiceCall() {
       const rest = full.slice(spokenLen)
       if (rest.trim()) speaker.speak(rest)
 
-      chat.addMessage({ role: 'user', content: text })
+      chat.addMessage({ role: 'user', content: clean })
       chat.addMessage({ role: 'assistant', content: full })
-      persist(text, full)
+      persist(clean, full)
 
       streamDoneRef.current = true
-      if (!speaker.isBusy() && activeRef.current) listenRef.current()
+      if (!speaker.isBusy() && activeRef.current) scheduleListen(350)
     } catch (err) {
       streamDoneRef.current = true
       if (err.name === 'AbortError') return
@@ -160,62 +186,156 @@ export function useVoiceCall() {
     }
   }, [user, persist, scheduleListen])
 
+  const listenWithRecorder = useCallback(async () => {
+    if (!activeRef.current) return
+    stopRecorder()
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setUsingRecorder(false)
+      setStatus('idle')
+      setError('Mic recording is not supported here. Type a message below instead.')
+      return
+    }
+
+    setUsingRecorder(true)
+    setError('')
+    setInterim('Listening via mic… speak now')
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (!activeRef.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
+      mediaStreamRef.current = stream
+      setStatus('listening')
+
+      const chunks = []
+      const recorder = new MediaRecorder(stream)
+      mediaRecRef.current = recorder
+
+      recorder.ondataavailable = (event) => {
+        if (event.data?.size > 0) chunks.push(event.data)
+      }
+
+      recorder.onstop = async () => {
+        const wasSuppressed = suppressRestartRef.current
+        suppressRestartRef.current = false
+        stopRecorder()
+        if (wasSuppressed || !activeRef.current) return
+
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
+        if (blob.size < 1500) {
+          scheduleListen(300)
+          return
+        }
+
+        setStatus('thinking')
+        setInterim('Transcribing…')
+        try {
+          const form = new FormData()
+          form.append('audio', blob, 'speech.webm')
+          const response = await fetch('/api/stt', { method: 'POST', body: form })
+          const data = await response.json()
+          if (!response.ok) throw new Error(data.error || 'Transcription failed')
+          if (data.text) await handleUserText(data.text)
+          else {
+            setInterim('')
+            scheduleListen(300)
+          }
+        } catch (err) {
+          setInterim('')
+          setError(err.message || 'Could not transcribe audio.')
+          scheduleListen(1200)
+        }
+      }
+
+      recorder.start()
+
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext
+      if (!AudioContextClass) return
+      const context = new AudioContextClass()
+      audioCtxRef.current = context
+      const source = context.createMediaStreamSource(stream)
+      const analyser = context.createAnalyser()
+      analyser.fftSize = 512
+      source.connect(analyser)
+      const volumeData = new Uint8Array(analyser.frequencyBinCount)
+
+      let hasSpoken = false
+      let silenceStart = null
+      const startedAt = Date.now()
+
+      const checkVolume = () => {
+        if (!mediaRecRef.current || mediaRecRef.current.state !== 'recording') return
+        analyser.getByteFrequencyData(volumeData)
+        const average = volumeData.reduce((sum, value) => sum + value, 0) / volumeData.length
+
+        if (average > 16) {
+          hasSpoken = true
+          silenceStart = null
+          setInterim('Hearing you…')
+        } else if (hasSpoken) {
+          if (!silenceStart) silenceStart = Date.now()
+          if (Date.now() - silenceStart > 1400) {
+            recorder.stop()
+            return
+          }
+        } else if (Date.now() - startedAt > 12000) {
+          recorder.stop()
+          return
+        }
+        vadFrameRef.current = requestAnimationFrame(checkVolume)
+      }
+      vadFrameRef.current = requestAnimationFrame(checkVolume)
+    } catch (err) {
+      setUsingRecorder(false)
+      setStatus('idle')
+      setError(
+        err.name === 'NotAllowedError'
+          ? 'Microphone blocked. Click the lock/mic icon in your browser bar to allow mic access.'
+          : 'Could not access microphone. Use text instead.'
+      )
+    }
+  }, [handleUserText, scheduleListen, stopRecorder])
+
   const listen = useCallback(() => {
-    if (!activeRef.current || !sttSupported) return
-    window.clearTimeout(listenRestartTimerRef.current)
-    listenRestartTimerRef.current = null
+    if (!activeRef.current) return
+    clearRecognitionTimers()
+
+    if (!sttSupported || useRecorderFallbackRef.current) {
+      listenWithRecorder()
+      return
+    }
+
     setError('')
     setInterim('')
 
-    let rec
-    rec = createRecognizer({
+    const rec = createRecognizer({
       lang: settingsRef.current.sttLang || defaultSttLang(user?.profile?.language),
       onStart: () => {
-        window.clearTimeout(listeningUiTimerRef.current)
-        listeningUiTimerRef.current = window.setTimeout(() => {
-          listeningUiTimerRef.current = null
-          if (activeRef.current) setStatus('listening')
-        }, 220)
+        if (activeRef.current) setStatus('listening')
       },
       onInterim: (value) => {
         setInterim(value)
-        if (value) {
-          retryCountRef.current = 0
-          networkRetryCountRef.current = 0
-          window.clearTimeout(listeningUiTimerRef.current)
-          listeningUiTimerRef.current = null
-          setStatus('listening')
-        }
+        if (value) setStatus('listening')
       },
       onError: (code) => {
-        window.clearTimeout(listeningUiTimerRef.current)
-        listeningUiTimerRef.current = null
         if (!activeRef.current || (code === 'aborted' && suppressRestartRef.current)) return
-
         if (code === 'not-allowed' || code === 'service-not-allowed') {
           clearRecognitionTimers()
-          setError('Microphone blocked. Allow mic access in your browser settings.')
+          setError('Microphone blocked. Allow mic access in your browser settings, or type below.')
           activeRef.current = false
           setStatus('idle')
-        } else if (code === 'language-not-supported') {
-          setError('That language is not supported by your browser. Try English (Nigeria).')
-          activeRef.current = false
-          setStatus('idle')
-        } else if (code === 'network') {
-          networkRetryCountRef.current += 1
-          if (networkRetryCountRef.current >= 2) {
-            clearRecognitionTimers()
-            setError('Browser speech recognition is blocked in Brave. Switch to Chrome or use text/mic recording.')
-            activeRef.current = false
-            setStatus('idle')
-          } else {
-            setError('Voice connection interrupted. Reconnecting…')
-          }
+        } else if (code === 'network' || code === 'language-not-supported') {
+          useRecorderFallbackRef.current = true
+          suppressRestartRef.current = true
+          try { rec.abort() } catch {}
+          setNotice('Browser speech is unavailable. Mic recording is using Whisper instead.')
+          listenWithRecorder()
         }
       },
       onEnd: (finalText) => {
-        window.clearTimeout(listeningUiTimerRef.current)
-        listeningUiTimerRef.current = null
         if (recRef.current === rec) recRef.current = null
         if (suppressRestartRef.current) {
           suppressRestartRef.current = false
@@ -223,42 +343,37 @@ export function useVoiceCall() {
         }
         if (!activeRef.current) return
         if (finalText) handleUserText(finalText)
-        else {
-          const delay = Math.min(600 * (2 ** retryCountRef.current), 4800)
-          retryCountRef.current += 1
-          scheduleListen(delay)
-        }
+        else scheduleListen(450)
       },
     })
     recRef.current = rec
     try {
       rec.start()
     } catch {
-      scheduleListen(450)
+      useRecorderFallbackRef.current = true
+      listenWithRecorder()
     }
-  }, [clearRecognitionTimers, handleUserText, scheduleListen, user?.profile?.language])
+  }, [clearRecognitionTimers, handleUserText, listenWithRecorder, scheduleListen, user?.profile?.language])
 
   useEffect(() => {
     listenRef.current = listen
   }, [listen])
 
   const start = useCallback(() => {
-    if (!sttSupported) {
-      setError('Voice input is not supported in this browser. Use Chrome, Edge or Safari.')
-      return
-    }
     clearRecognitionTimers()
     suppressRestartRef.current = false
     fallbackNoticeShownRef.current = false
-    retryCountRef.current = 0
-    networkRetryCountRef.current = 0
     setNotice('')
+    setError('')
     activeRef.current = true
     listen()
   }, [clearRecognitionTimers, listen])
 
-  // Tap the orb: cut Ace off and talk
   const interrupt = useCallback(() => {
+    if (mediaRecRef.current && mediaRecRef.current.state === 'recording') {
+      mediaRecRef.current.stop()
+      return
+    }
     clearRecognitionTimers()
     abortRef.current?.abort()
     speakerRef.current?.stop()
@@ -268,7 +383,7 @@ export function useVoiceCall() {
       recRef.current.abort()
     }
     activeRef.current = true
-    scheduleListen(450)
+    scheduleListen(300)
   }, [clearRecognitionTimers, scheduleListen])
 
   const end = useCallback(() => {
@@ -277,10 +392,12 @@ export function useVoiceCall() {
     abortRef.current?.abort()
     speakerRef.current?.stop()
     suppressRestartRef.current = true
+    stopRecorder()
+    setUsingRecorder(false)
     recRef.current?.abort()
     recRef.current = null
     setStatus('idle')
-  }, [clearRecognitionTimers])
+  }, [clearRecognitionTimers, stopRecorder])
 
   const previewVoice = useCallback((text) => {
     speakerRef.current?.stop()
@@ -290,7 +407,7 @@ export function useVoiceCall() {
   useEffect(() => end, [end])
 
   return {
-    status, interim, transcript, reply, error, notice, voices, settings, sttLang,
-    start, end, interrupt, updateSettings, previewVoice,
+    status, interim, transcript, reply, error, notice, voices, settings, sttLang, usingRecorder,
+    start, end, interrupt, updateSettings, previewVoice, submitText: handleUserText,
   }
 }

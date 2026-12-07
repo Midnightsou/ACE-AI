@@ -15,6 +15,7 @@ export default function VoiceCallMode({ onClose }) {
   const call = useVoiceCall()
   const [showVoices, setShowVoices] = useState(false)
   const [showAll, setShowAll] = useState(false)
+  const [text, setText] = useState('')
 
   useEffect(() => {
     call.start()
@@ -24,6 +25,14 @@ export default function VoiceCallMode({ onClose }) {
   function handleEnd() {
     call.end()
     onClose()
+  }
+
+  function handleTextSubmit(event) {
+    event.preventDefault()
+    const message = text.trim()
+    if (!message) return
+    setText('')
+    call.submitText(message)
   }
 
   const visible = call.voices.filter((v) =>
@@ -94,7 +103,23 @@ export default function VoiceCallMode({ onClose }) {
         </div>
       </div>
 
-      <div className="flex items-center justify-center pb-10">
+      <div className="px-5 pb-10">
+        <form onSubmit={handleTextSubmit} className="mx-auto mb-3 flex max-w-xl gap-2">
+          <input
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder={call.usingRecorder ? 'Type instead while recorder is on…' : 'Type a message instead…'}
+            className="min-w-0 flex-1 rounded-full border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-white outline-none focus:border-blue-500"
+          />
+          <button
+            type="submit"
+            disabled={!text.trim()}
+            className="rounded-full bg-blue-600 px-4 py-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Send
+          </button>
+        </form>
+        <div className="flex items-center justify-center">
         <button
           onClick={handleEnd}
           className="w-14 h-14 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center"
@@ -104,6 +129,7 @@ export default function VoiceCallMode({ onClose }) {
             <path d="M18 6L6 18M6 6l12 12" />
           </svg>
         </button>
+        </div>
       </div>
 
       {showVoices && (

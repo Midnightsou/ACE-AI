@@ -98,6 +98,7 @@ export default function AcyMascot({
 
   const activePose = isPoked ? 'excited' : resolvedPose
   const bodyGrad = `acyBodyGrad-${id}`
+  const coreGrad = `acyCoreGrad-${id}`
   const rimGrad = `acyRimGrad-${id}`
   const shadowGrad = `acyShadowGrad-${id}`
 
@@ -185,9 +186,15 @@ export default function AcyMascot({
       >
         <defs>
           <radialGradient id={bodyGrad} cx="38%" cy="28%" r="72%">
-            <stop offset="0%" stopColor="#3B82F6" />
-            <stop offset="45%" stopColor="#0842DC" />
+            <stop offset="0%" stopColor="#60A5FA" stopOpacity=".95" />
+            <stop offset="42%" stopColor="#1D4ED8" stopOpacity=".94" />
+            <stop offset="85%" stopColor="#0836B8" stopOpacity=".97" />
             <stop offset="100%" stopColor="#041E6E" />
+          </radialGradient>
+          <radialGradient id={coreGrad} cx="46%" cy="48%" r="52%">
+            <stop offset="0%" stopColor="#38BDF8" stopOpacity=".55" />
+            <stop offset="65%" stopColor="#2563EB" stopOpacity=".18" />
+            <stop offset="100%" stopColor="#0842DC" stopOpacity="0" />
           </radialGradient>
           <linearGradient id={rimGrad} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#67E8F9" stopOpacity=".85" />
@@ -230,9 +237,11 @@ export default function AcyMascot({
             <path d="M138 124 C150 116 146 102 134 103 C124 104 124 116 132 122Z" fill={`url(#${bodyGrad})`} stroke={`url(#${rimGrad})`} strokeWidth="1.5" />
           )}
 
-          <path d="M100 34 C132 34 147 62 149 104 C151 134 163 154 159 167 C156 176 144 176 135 171 C126 166 121 177 111 177 C102 177 98 168 90 168 C82 168 77 177 67 177 C57 177 53 166 44 171 C36 175 26 174 24 165 C21 152 34 133 37 104 C40 62 68 34 100 34Z" fill={`url(#${bodyGrad})`} stroke={`url(#${rimGrad})`} strokeWidth="2" />
-          <ellipse cx="74" cy="55" rx="11" ry="5.5" transform="rotate(-28 74 55)" fill="#E0F2FE" opacity=".55" />
-          <circle cx="62" cy="67" r="2.8" fill="#E0F2FE" opacity=".45" />
+          <path d="M100 32 C138 32 156 64 158 108 C160 138 174 154 172 167 C170 177 142 180 100 180 C58 180 30 177 28 167 C26 154 40 138 42 108 C44 64 62 32 100 32Z" fill={`url(#${bodyGrad})`} stroke={`url(#${rimGrad})`} strokeWidth="2.2" />
+          <ellipse cx="100" cy="112" rx="44" ry="52" fill={`url(#${coreGrad})`} />
+          <ellipse cx="72" cy="54" rx="13" ry="6" transform="rotate(-28 72 54)" fill="#F0F9FF" opacity=".72" />
+          <circle cx="58" cy="68" r="3.4" fill="#E0F2FE" opacity=".60" />
+          <path d="M142 146 Q150 158 140 168" stroke="#7DD3FC" strokeWidth="2.5" strokeLinecap="round" opacity=".55" />
 
           {activePose === 'sad' && (
             <>

@@ -162,7 +162,7 @@ export default function Sidebar({ isOpen, onClose }) {
       )}
 
       <div
-        className={`fixed top-0 left-0 h-full w-72 bg-zinc-900 z-30 flex flex-col transition-transform duration-300
+        className={`fixed top-0 left-0 h-full w-72 bg-zinc-900 z-30 flex flex-col transition-transform duration-300 md:shrink-0
           ${isOpen ? 'translate-x-0' : '-translate-x-full'}
           md:relative md:translate-x-0`}
       >

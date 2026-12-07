@@ -78,32 +78,8 @@ export function ToastProvider({ children }) {
   }
 
   return (
-    <ToastContext.Provider value={{ toast, dismiss }}>
+    <ToastContext.Provider value={{ toast, dismiss, toasts }}>
       {children}
-      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 items-center pointer-events-none w-full max-w-sm px-4">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`flex items-center gap-3 px-4 py-3 rounded-2xl border shadow-lg w-full pointer-events-auto ${BG[t.type]}`}
-            style={{ animation: 'slideUp 0.2s ease-out' }}
-          >
-            <span className="flex-shrink-0">{ICONS[t.type]}</span>
-            <p className={`text-sm font-medium flex-1 ${TEXT[t.type]}`}>{t.message}</p>
-            <button onClick={() => dismiss(t.id)} className="text-zinc-400 hover:text-zinc-600 flex-shrink-0">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                <line x1="18" y1="6" x2="6" y2="18"/>
-                <line x1="6" y1="6" x2="18" y2="18"/>
-              </svg>
-            </button>
-          </div>
-        ))}
-      </div>
-      <style>{`
-        @keyframes slideUp {
-          from { opacity: 0; transform: translateY(12px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-      `}</style>
     </ToastContext.Provider>
   )
 }

@@ -13,8 +13,9 @@ import { useDojoStore } from './store/dojoStore'
 import { useThemeStore } from './store/themeStore'
 import AuthProvider from './components/AuthProvider'
 import AppRouter from './router'
-import SplashScreen from './components/SplashScreen'
+import LiquidAcyIntro from './components/LiquidAcyIntro'
 import NetworkBanner from './components/ui/NetworkBanner'
+import ToastContainer from './components/ui/ToastContainer'
 
 export default function App() {
   const user = useUserStore((s) => s.user)
@@ -59,12 +60,19 @@ export default function App() {
   }
 
   if (showSplash) {
-    return <SplashScreen onComplete={handleSplashComplete} />
+    return (
+      <LiquidAcyIntro
+        oncePerSession
+        storageKey="splashShown"
+        onComplete={handleSplashComplete}
+      />
+    )
   }
 
   return (
     <>
       <NetworkBanner />
+      <ToastContainer />
       <AuthProvider>
         <AppRouter />
       </AuthProvider>

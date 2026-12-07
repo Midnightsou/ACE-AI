@@ -47,7 +47,7 @@ export default async function handler(req) {
     }
   }
 
-  const hfKey = getEnv('HF_API_KEY') || getEnv('VITE_HF_API_KEY')
+  const hfKey = getEnv('HF_API_KEY')
   if (!hfKey) {
     return json({ error: 'No STT API key configured (set GROQ_API_KEY or HF_API_KEY)' }, 503)
   }

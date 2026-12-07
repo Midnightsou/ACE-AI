@@ -1,18 +1,13 @@
 import { normalizeResult } from './normalize'
 
-const SERPER_URL = 'https://google.serper.dev/search'
-
 export async function searchSerper(query, count = 6) {
-  const key = import.meta.env.VITE_SERPER_API_KEY
-  if (!key) throw new Error('No Serper key')
-
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 8000)
 
   try {
-    const response = await fetch(SERPER_URL, {
+    const response = await fetch('/api/search', {
       method: 'POST',
-      headers: { 'X-API-KEY': key, 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ q: query, num: count }),
       signal: controller.signal,
     })

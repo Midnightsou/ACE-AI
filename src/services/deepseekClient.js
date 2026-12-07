@@ -1,10 +1,5 @@
 function getBaseUrl() {
-  const isLocal = typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' ||
-     window.location.hostname === '127.0.0.1')
-  return isLocal
-    ? 'https://api.deepseek.com/v1/chat/completions'
-    : '/api/chat'
+  return '/api/chat'
 }
 
 export const MODELS = {
@@ -13,18 +8,8 @@ export const MODELS = {
   reasoner: 'deepseek-reasoner',
 }
 
-export function getApiKey() {
-  return import.meta.env.VITE_DEEPSEEK_API_KEY
-}
-
 function buildHeaders() {
-  const isLocal = typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' ||
-     window.location.hostname === '127.0.0.1')
-
-  const headers = { 'Content-Type': 'application/json' }
-  if (isLocal) headers['Authorization'] = `Bearer ${getApiKey()}`
-  return headers
+  return { 'Content-Type': 'application/json' }
 }
 
 export async function streamCompletion({
@@ -101,7 +86,7 @@ export async function streamCompletion({
           fullContent += delta
           onChunk?.(fullContent)
         }
-      } catch { }
+      } catch { /* ignore malformed streaming lines */ }
     }
   }
 

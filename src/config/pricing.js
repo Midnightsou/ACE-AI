@@ -38,7 +38,6 @@ export const PLANS = {
     interval: 'month',
     badge: 'Most popular',
     color: 'violet',
-    paystackPlanCode: 'https://paystack.shop/pay/mhde5l8ok5',
     limits: {
       dailyMessages: 200,
       toolGenerations: 50,
@@ -69,7 +68,6 @@ export const PLANS = {
     interval: 'month',
     badge: 'Best value',
     color: 'amber',
-    paystackPlanCode: 'https://paystack.shop/pay/uv33thjg9o',
     limits: {
       dailyMessages: Infinity,
       toolGenerations: Infinity,
@@ -94,7 +92,7 @@ export const PLANS = {
 }
 
 export function getUserPlan(profile) {
-  if (profile?.plan === 'proPlus') return PLANS.proPlus
+  if (profile?.plan === 'proPlus' || profile?.plan === 'premium' || profile?.plan === 'premium_ngn') return PLANS.proPlus
   if (profile?.plan === 'pro' || profile?.isPro) return PLANS.pro
   return PLANS.free
 }

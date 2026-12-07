@@ -1,47 +1,39 @@
-import { useRef, useState } from 'react'
-import { useUserStore } from '../../store/userStore'
-import { createRecognizer, defaultSttLang, loadVoiceSettings, sttSupported } from '../../services/voice'
+import { useChatDictation } from '../../hooks/useChatDictation'
 
 export default function DictationButton({ value, onChange, disabled }) {
-  const language = useUserStore((s) => s.user?.profile?.language)
-  const [listening, setListening] = useState(false)
-  const recRef = useRef(null)
-
-  if (!sttSupported) return null
-
-  function toggle() {
-    if (listening) {
-      recRef.current?.stop()
-      return
-    }
-    const base = value ? value.trim() + ' ' : ''
-    const lang = loadVoiceSettings().sttLang || defaultSttLang(language)
-
-    const rec = createRecognizer({
-      lang,
-      continuous: true,
-      onInterim: (text) => onChange(base + text),
-      onError: () => setListening(false),
-      onEnd: () => setListening(false),
-    })
-    recRef.current = rec
-    setListening(true)
-    try { rec.start() } catch { setListening(false) }
-  }
+  const { isRecording, isTranscribing, micError, toggleRecording } = useChatDictation({
+    onTranscript: (spokenText) => {
+      onChange(value.trim() ? `${value.trim()} ${spokenText}` : spokenText)
+    },
+  })
 
   return (
-    <button
-      type="button"
-      onClick={toggle}
-      disabled={disabled}
-      title={listening ? 'Stop dictation' : 'Dictate'}
-      className={`w-8 h-8 flex items-center justify-center rounded-xl transition-colors flex-shrink-0 mb-1
-        ${listening ? 'bg-red-100 text-red-600 animate-pulse' : 'text-zinc-400 hover:text-violet-600'}`}
-    >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-        <rect x="9" y="2" width="6" height="12" rx="3" />
-        <path d="M5 11a7 7 0 0014 0M12 18v4" />
-      </svg>
-    </button>
+    <div className="relative flex-shrink-0">
+      <button
+        type="button"
+        onClick={toggleRecording}
+        disabled={disabled || isTranscribing}
+        title={isRecording ? 'Tap to stop and transcribe' : 'Dictate in English, Pidgin, Yoruba or Hausa'}
+        aria-label={isRecording ? 'Stop dictation' : 'Start dictation'}
+        className={`w-8 h-8 flex items-center justify-center rounded-xl transition-colors mb-1
+          ${isRecording
+            ? 'bg-red-600 text-white animate-pulse'
+            : 'text-zinc-400 hover:text-violet-600 hover:bg-zinc-100'}`}
+      >
+        {isTranscribing ? (
+          <span className="text-xs" aria-hidden="true">…</span>
+        ) : (
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="12" rx="3" />
+            <path d="M5 11a7 7 0 0014 0M12 18v4" />
+          </svg>
+        )}
+      </button>
+      {micError && (
+        <p className="absolute bottom-full right-0 z-20 mb-2 w-56 rounded-lg border border-red-200 bg-white p-2 text-xs text-red-600 shadow-lg">
+          {micError}
+        </p>
+      )}
+    </div>
   )
 }

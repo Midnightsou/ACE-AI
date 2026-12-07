@@ -7,12 +7,14 @@ import {
   Routes,
   Route,
   Navigate,
+  useParams,
 } from 'react-router-dom'
 
 import { useUserStore } from './store/userStore'
 
 import { tourDone } from './components/onboarding/tour'
 import SplashLoader from './components/SplashLoader'
+import ErrorBoundary, { ToolSkeleton } from './components/ui/ErrorBoundary'
 import NotFoundPage from './pages/NotFoundPage'
 
 import LoginPage from './pages/LoginPage'
@@ -85,6 +87,17 @@ function ProtectedRoute({ children }) {
   return children
 }
 
+function IsolatedToolRoute() {
+  const { toolId } = useParams()
+  return (
+    <ErrorBoundary key={toolId} toolName={toolId ? `${toolId.toUpperCase()} Tool` : 'Tool'}>
+      <Suspense fallback={<ToolSkeleton />}>
+        <ToolPage />
+      </Suspense>
+    </ErrorBoundary>
+  )
+}
+
 export default function AppRouter() {
   return (
     <Suspense
@@ -95,21 +108,27 @@ export default function AppRouter() {
         <Route
           path="/"
           element={
-            <LandingPage />
+            <ErrorBoundary toolName="Landing Page">
+              <LandingPage />
+            </ErrorBoundary>
           }
         />
 
         <Route
           path="/login"
           element={
-            <LoginPage />
+            <ErrorBoundary toolName="Login">
+              <LoginPage />
+            </ErrorBoundary>
           }
         />
 
         <Route
           path="/signup"
           element={
-            <SignupPage />
+            <ErrorBoundary toolName="Signup">
+              <SignupPage />
+            </ErrorBoundary>
           }
         />
 
@@ -117,7 +136,11 @@ export default function AppRouter() {
           path="/onboarding"
           element={
             <ProtectedRoute>
-              <OnboardingFlow />
+              <ErrorBoundary toolName="Onboarding">
+                <Suspense fallback={<ToolSkeleton />}>
+                  <OnboardingFlow />
+                </Suspense>
+              </ErrorBoundary>
             </ProtectedRoute>
           }
         />
@@ -126,7 +149,11 @@ export default function AppRouter() {
           path="/chat"
           element={
             <ProtectedRoute>
-              <ChatPage />
+              <ErrorBoundary toolName="Ace Chat">
+                <Suspense fallback={<ToolSkeleton />}>
+                  <ChatPage />
+                </Suspense>
+              </ErrorBoundary>
             </ProtectedRoute>
           }
         />
@@ -135,7 +162,11 @@ export default function AppRouter() {
           path="/tools"
           element={
             <ProtectedRoute>
-              <ToolsPage />
+              <ErrorBoundary toolName="Tools Directory">
+                <Suspense fallback={<ToolSkeleton />}>
+                  <ToolsPage />
+                </Suspense>
+              </ErrorBoundary>
             </ProtectedRoute>
           }
         />
@@ -144,7 +175,7 @@ export default function AppRouter() {
           path="/tool/:toolId"
           element={
             <ProtectedRoute>
-              <ToolPage />
+              <IsolatedToolRoute />
             </ProtectedRoute>
           }
         />
@@ -153,7 +184,11 @@ export default function AppRouter() {
           path="/profile"
           element={
             <ProtectedRoute>
-              <ProfilePage />
+              <ErrorBoundary toolName="Profile">
+                <Suspense fallback={<ToolSkeleton />}>
+                  <ProfilePage />
+                </Suspense>
+              </ErrorBoundary>
             </ProtectedRoute>
           }
         />
@@ -162,7 +197,11 @@ export default function AppRouter() {
           path="/pricing"
           element={
             <ProtectedRoute>
-              <PricingPage />
+              <ErrorBoundary toolName="Pricing">
+                <Suspense fallback={<ToolSkeleton />}>
+                  <PricingPage />
+                </Suspense>
+              </ErrorBoundary>
             </ProtectedRoute>
           }
         />
@@ -170,7 +209,11 @@ export default function AppRouter() {
         <Route
           path="/share/:shareId"
           element={
-            <SharedConversationPage />
+            <ErrorBoundary toolName="Shared Chat">
+              <Suspense fallback={<ToolSkeleton />}>
+                <SharedConversationPage />
+              </Suspense>
+            </ErrorBoundary>
           }
         />
 

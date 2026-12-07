@@ -4,6 +4,7 @@ import { useUserStore } from '../store/userStore'
 import { PLANS, getUserPlan } from '../config/pricing'
 import { updateProfile } from '../services/memory'
 import Sidebar from '../components/sidebar/Sidebar'
+import { openBachsCustomerPortal, startBachsCheckout } from '../services/bachs'
 
 function PlanCard({ plan, currentPlan, onSelect, loading }) {
   const isCurrentPlan = currentPlan.id === plan.id
@@ -107,59 +108,21 @@ export default function PricingPage() {
       return
     }
 
-    // Paid plans — Paystack
+    // Both paid tiers use Bachs.
     setLoading(true)
     setError(null)
 
     try {
-      // Load Paystack inline
-      const script = document.createElement('script')
-      script.src = 'https://js.paystack.co/v1/inline.js'
-      document.head.appendChild(script)
-
-      script.onload = () => {
-        const handler = window.PaystackPop.setup({
-          key: import.meta.env.VITE_PAYSTACK_PUBLIC_KEY,
-          email: user.email,
-          amount: plan.price * 100, // kobo
-          currency: 'NGN',
-          plan: plan.paystackPlanCode,
-          metadata: {
-            uid: user.uid,
-            plan: plan.id,
-          },
-          callback: async (response) => {
-            // Payment successful
-            try {
-              await updateProfile(user.uid, {
-                plan: plan.id,
-                isPro: true,
-                messageCooldownUntil: null,
-                paystackReference: response.reference,
-                planActivatedAt: new Date().toISOString(),
-              })
-              setUser({
-                ...user,
-                profile: {
-                  ...user.profile,
-                  plan: plan.id,
-                  isPro: true,
-                  messageCooldownUntil: null,
-                },
-              })
-              navigate('/chat')
-            } catch {
-              setError('Payment received but plan update failed. Contact support.')
-            }
-          },
-          onClose: () => {
-            setLoading(false)
-          },
-        })
-        handler.openIframe()
-      }
-    } catch {
-      setError('Payment failed. Try again.')
+      await startBachsCheckout({
+        email: user.email,
+        name: user.profile?.name,
+        uid: user.uid,
+        bachsCustomerId: user.profile?.bachsCustomerId,
+        plan: plan.id === 'proPlus' ? 'premium_ngn' : 'pro_monthly_ngn',
+        amountNgn: plan.price,
+      })
+    } catch (err) {
+      setError(err.message || 'Payment failed. Try again.')
       setLoading(false)
     }
   }
@@ -199,9 +162,20 @@ export default function PricingPage() {
             Start free. Upgrade when you need more.
           </p>
           {currentPlan.id !== 'free' && (
-            <div className="inline-flex items-center gap-2 mt-4 bg-violet-50 border border-violet-200 rounded-full px-4 py-2 text-sm text-violet-700">
-              <span>⭐</span>
-              You're on the {currentPlan.name} plan
+            <div className="mt-4 flex flex-col items-center gap-2">
+              <div className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-50 px-4 py-2 text-sm text-violet-700">
+                <span>⭐</span>
+                You're on the {currentPlan.name} plan
+              </div>
+              {user?.profile?.bachsCustomerId && (
+                <button
+                  type="button"
+                  onClick={() => openBachsCustomerPortal(user.profile.bachsCustomerId).catch((err) => setError(err.message))}
+                  className="text-sm font-semibold text-violet-700 hover:text-violet-900"
+                >
+                  Manage Bachs billing
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -235,7 +209,7 @@ export default function PricingPage() {
             },
             {
               q: 'What payment methods are accepted?',
-              a: 'Card, bank transfer, USSD, and mobile money via Paystack.',
+              a: 'Cards, NGN bank transfers, mobile money, and crypto (USDT, USDC, ETH, SOL, BTC) powered by Bachs.',
             },
             {
               q: 'Is there a student discount?',

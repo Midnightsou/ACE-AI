@@ -49,7 +49,7 @@ export function useVoiceCall() {
       vadFrameRef.current = null
     }
     if (mediaRecRef.current && mediaRecRef.current.state !== 'inactive') {
-      try { mediaRecRef.current.stop() } catch {}
+      try { mediaRecRef.current.stop() } catch { /* recorder may already be stopped */ }
     }
     mediaRecRef.current = null
     if (mediaStreamRef.current) {
@@ -199,10 +199,12 @@ export function useVoiceCall() {
 
     setUsingRecorder(true)
     setError('')
-    setInterim('Listening via mic… speak now')
+    setInterim('')
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      })
       if (!activeRef.current) {
         stream.getTracks().forEach((track) => track.stop())
         return
@@ -213,6 +215,7 @@ export function useVoiceCall() {
       const chunks = []
       const recorder = new MediaRecorder(stream)
       mediaRecRef.current = recorder
+      let spokeEnough = false
 
       recorder.ondataavailable = (event) => {
         if (event.data?.size > 0) chunks.push(event.data)
@@ -224,8 +227,15 @@ export function useVoiceCall() {
         stopRecorder()
         if (wasSuppressed || !activeRef.current) return
 
+        if (!spokeEnough) {
+          setInterim('')
+          scheduleListen(250)
+          return
+        }
+
         const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
-        if (blob.size < 1500) {
+        if (blob.size < 2500) {
+          setInterim('')
           scheduleListen(300)
           return
         }
@@ -236,17 +246,29 @@ export function useVoiceCall() {
           const form = new FormData()
           form.append('audio', blob, 'speech.webm')
           const response = await fetch('/api/stt', { method: 'POST', body: form })
-          const data = await response.json()
-          if (!response.ok) throw new Error(data.error || 'Transcription failed')
+
+          if (response.status === 404) {
+            setInterim('')
+            setUsingRecorder(false)
+            setStatus('idle')
+            setError('Local Vite server does not run /api/stt. Run "npx vercel dev" locally or test on the deployed app.')
+            return
+          }
+
+          const rawText = await response.text()
+          let data = {}
+          try { data = rawText ? JSON.parse(rawText) : {} } catch { data = {} }
+
+          if (!response.ok) throw new Error(data.error || `Transcription failed (${response.status})`)
           if (data.text) await handleUserText(data.text)
           else {
             setInterim('')
-            scheduleListen(300)
+            scheduleListen(350)
           }
         } catch (err) {
           setInterim('')
           setError(err.message || 'Could not transcribe audio.')
-          scheduleListen(1200)
+          scheduleListen(1500)
         }
       }
 
@@ -262,28 +284,36 @@ export function useVoiceCall() {
       source.connect(analyser)
       const volumeData = new Uint8Array(analyser.frequencyBinCount)
 
-      let hasSpoken = false
+      let loudFrames = 0
       let silenceStart = null
       const startedAt = Date.now()
 
       const checkVolume = () => {
         if (!mediaRecRef.current || mediaRecRef.current.state !== 'recording') return
         analyser.getByteFrequencyData(volumeData)
-        const average = volumeData.reduce((sum, value) => sum + value, 0) / volumeData.length
+        let sum = 0
+        for (let i = 4; i < 48; i += 1) sum += volumeData[i]
+        const voiceEnergy = sum / 44
 
-        if (average > 16) {
-          hasSpoken = true
+        if (voiceEnergy > 28) {
+          loudFrames += 1
           silenceStart = null
-          setInterim('Hearing you…')
-        } else if (hasSpoken) {
+          if (loudFrames >= 18) {
+            spokeEnough = true
+            setInterim('Hearing you…')
+          }
+        } else if (spokeEnough) {
           if (!silenceStart) silenceStart = Date.now()
           if (Date.now() - silenceStart > 1400) {
             recorder.stop()
             return
           }
-        } else if (Date.now() - startedAt > 12000) {
-          recorder.stop()
-          return
+        } else {
+          loudFrames = Math.max(0, loudFrames - 1)
+          if (Date.now() - startedAt > 15000) {
+            recorder.stop()
+            return
+          }
         }
         vadFrameRef.current = requestAnimationFrame(checkVolume)
       }
@@ -330,7 +360,7 @@ export function useVoiceCall() {
         } else if (code === 'network' || code === 'language-not-supported') {
           useRecorderFallbackRef.current = true
           suppressRestartRef.current = true
-          try { rec.abort() } catch {}
+          try { rec.abort() } catch { /* recognition may already be stopped */ }
           setNotice('Browser speech is unavailable. Mic recording is using Whisper instead.')
           listenWithRecorder()
         }

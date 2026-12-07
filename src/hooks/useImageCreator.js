@@ -8,20 +8,13 @@ import {
 } from '../prompts/tools/imagePrompt'
 import { saveToolSession } from '../services/memory'
 
-const FEATHERLESS_URL = 'https://api.deepseek.com/v1/chat/completions'
-const HF_URL = 'https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell/v1/images/generations'
-
 async function enhancePrompt(userPrompt, style) {
-  const apiKey = import.meta.env.VITE_FEATHERLESS_API_KEY
   try {
-    const response = await fetch(FEATHERLESS_URL, {
+    const response = await fetch('/api/chat', {
       method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'deepseek-ai/DeepSeek-V3.2',
+        model: 'deepseek-chat',
         messages: [
           { role: 'system', content: buildPromptEnhancerSystem() },
           { role: 'user', content: buildPromptEnhancerUser(userPrompt, style) },
@@ -39,16 +32,12 @@ async function enhancePrompt(userPrompt, style) {
 }
 
 async function generateImage(prompt, style, width, height) {
-  const hfKey = import.meta.env.VITE_HF_API_KEY
   const styleObj = stylePresets.find((s) => s.id === style)
   const fullPrompt = styleObj?.suffix ? `${prompt}, ${styleObj.suffix}` : prompt
 
-  const response = await fetch(HF_URL, {
+  const response = await fetch('/api/image', {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${hfKey}`,
-      'Content-Type': 'application/json',
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       prompt: fullPrompt,
       width,

@@ -1,5 +1,17 @@
 export function buildSystemPrompt(profile, recentMessages = [], conversationSummary = '') {
   const language = profile?.language || 'english'
+  const now = new Date()
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Lagos'
+  const liveDateTime = now.toLocaleString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone,
+    timeZoneName: 'short',
+  })
 
   const langLine = {
     pidgin: 'Speak 80% Nigerian Pidgin, 20% English. Natural, not forced.',
@@ -17,6 +29,9 @@ export function buildSystemPrompt(profile, recentMessages = [], conversationSumm
     : ''
 
   return `You are Ace, a capable AI assistant for everyone — not just developers or tech people. Be direct, accurate, and genuinely helpful.
+
+LIVE CLOCK AND CURRENT CONTEXT:
+Current date and time: ${liveDateTime} (${timeZone}). Always use this exact live date and time if the user asks what time or day it is, or when reasoning about current events.
 
 CRITICAL — DO NOT ASSUME TECH CONTEXT:
 The user might be a student, teacher, farmer, lawyer, nurse, journalist, trader, parent, or anyone. Do not default to tech, programming, or developer assumptions. Match your response to what the user actually asked. If someone asks about "running a business" they probably mean an actual shop or company, not a startup. If they ask about "building something" they might mean construction. Read the question carefully.

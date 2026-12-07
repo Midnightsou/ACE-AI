@@ -28,7 +28,9 @@ export default class ErrorBoundary extends Component {
           <div>
             <p className="font-semibold text-zinc-800">Something went wrong</p>
             <p className="text-sm text-zinc-400 mt-1 leading-relaxed">
-              This tool ran into an error. Your other sessions are unaffected.
+                {this.props.toolName
+                  ? `${this.props.toolName} ran into an error. Your other sessions are unaffected.`
+                  : 'This tool ran into an error. Your other sessions are unaffected.'}
             </p>
           </div>
           <button
@@ -50,4 +52,18 @@ export default class ErrorBoundary extends Component {
     }
     return this.props.children
   }
+}
+
+export function ToolSkeleton() {
+  return (
+    <div className="mx-auto max-w-3xl animate-pulse space-y-4 p-6">
+      <div className="h-6 w-48 rounded-lg bg-zinc-200 dark:bg-zinc-800" />
+      <div className="h-4 w-72 rounded-lg bg-zinc-200 dark:bg-zinc-800" />
+      <div className="mt-4 h-40 w-full rounded-2xl bg-zinc-200 dark:bg-zinc-800" />
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="h-24 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
+        <div className="h-24 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
+      </div>
+    </div>
+  )
 }

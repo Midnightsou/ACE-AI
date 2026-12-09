@@ -216,9 +216,9 @@ export default function Sidebar({ isOpen, onClose }) {
                 onClick={() => { navigate('/pricing'); onClose() }}
                 className="w-full flex items-center gap-2 px-3 py-2.5 bg-violet-600/10 hover:bg-violet-600/20 border border-violet-500/20 rounded-xl transition-colors text-left"
               >
-                <span className="text-sm">⭐</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-violet-400 shrink-0"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                 <div>
-                  <p className="text-sm font-medium text-violet-700">Upgrade to Pro</p>
+                  <p className="text-sm font-medium text-violet-700">Upgrade to Athena</p>
                   <p className="text-xs text-violet-600/80">From ₦3,000/month</p>
                 </div>
               </button>
@@ -241,7 +241,7 @@ export default function Sidebar({ isOpen, onClose }) {
                     Manage plan
                   </p>
                 </div>
-                <span aria-hidden="true" className="text-sm">{plan.id === 'proPlus' ? '✦' : '⭐'}</span>
+                <span aria-hidden="true" className="text-sm">✦</span>
               </button>
             </div>
           )}

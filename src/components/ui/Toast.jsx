@@ -1,6 +1,5 @@
-import { createContext, useContext, useState, useCallback, useRef } from 'react'
-
-const ToastContext = createContext(null)
+import { useState, useCallback, useRef, useEffect } from 'react'
+import { ToastContext, registerToastHandler, useToast } from '../../store/toastStore'
 
 const ICONS = {
   success: (
@@ -41,12 +40,7 @@ const TEXT = {
   loading: 'text-violet-800',
 }
 
-// Export the hook separately to fix react-refresh warning
-export function useToast() {
-  const ctx = useContext(ToastContext)
-  if (!ctx) throw new Error('useToast must be used inside ToastProvider')
-  return ctx
-}
+export { useToast }
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([])
@@ -55,21 +49,31 @@ export function ToastProvider({ children }) {
   const dismiss = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id))
     clearTimeout(timerRef.current[id])
+    delete timerRef.current[id]
   }, [])
 
-  const showToast = useCallback(({ message, type = 'info', duration = 3000 }) => {
-    const id = Date.now().toString()
+  const showToast = useCallback(({ message, type = 'info', duration = 3500 }) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     setToasts((prev) => [...prev.slice(-4), { id, message, type }])
     if (duration > 0) {
       timerRef.current[id] = setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id))
+        delete timerRef.current[id]
       }, duration)
     }
     return id
   }, [])
 
-  // Build the toast API as a plain object — no mutation
-  const toast = {
+  useEffect(() => {
+    const unregister = registerToastHandler(showToast)
+    return () => {
+      unregister()
+      Object.values(timerRef.current).forEach(clearTimeout)
+      timerRef.current = {}
+    }
+  }, [showToast])
+
+  const toastApi = {
     show: showToast,
     success: (message, opts) => showToast({ message, type: 'success', ...opts }),
     error: (message, opts) => showToast({ message, type: 'error', duration: 5000, ...opts }),
@@ -78,7 +82,7 @@ export function ToastProvider({ children }) {
   }
 
   return (
-    <ToastContext.Provider value={{ toast, dismiss, toasts }}>
+    <ToastContext.Provider value={{ toast: toastApi, dismiss, toasts }}>
       {children}
     </ToastContext.Provider>
   )

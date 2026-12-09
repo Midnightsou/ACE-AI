@@ -4,6 +4,15 @@ export const fonts = [
   { id: 'lato', label: 'Lato', family: 'Lato, sans-serif' },
   { id: 'merriweather', label: 'Merriweather', family: 'Merriweather, serif' },
   { id: 'playfair', label: 'Playfair', family: '"Playfair Display", serif' },
+  { id: 'open-sans', label: 'Open Sans', family: '"Open Sans", sans-serif' },
+  { id: 'montserrat', label: 'Montserrat', family: 'Montserrat, sans-serif' },
+  { id: 'poppins', label: 'Poppins', family: 'Poppins, sans-serif' },
+  { id: 'source-sans', label: 'Source Sans 3', family: '"Source Sans 3", sans-serif' },
+  { id: 'nunito', label: 'Nunito', family: 'Nunito, sans-serif' },
+  { id: 'raleway', label: 'Raleway', family: 'Raleway, sans-serif' },
+  { id: 'georgia', label: 'Georgia', family: 'Georgia, serif' },
+  { id: 'arial', label: 'Arial', family: 'Arial, sans-serif' },
+  { id: 'times-new-roman', label: 'Times New Roman', family: '"Times New Roman", serif' },
 ]
 
 export const palettes = [

@@ -30,7 +30,7 @@ export async function streamCompletion({
       body: JSON.stringify({
         model,
         messages,
-        temperature,
+        ...(model === MODELS.reasoner ? {} : { temperature }),
         max_tokens: maxTokens,
         stream: true,
       }),
@@ -107,7 +107,7 @@ export async function complete({
     body: JSON.stringify({
       model,
       messages,
-      temperature,
+      ...(model === MODELS.reasoner ? {} : { temperature }),
       max_tokens: maxTokens,
       stream: false,
     }),

@@ -51,8 +51,8 @@ export default forwardRef(function CoverLetterRenderer({ content, header, style 
           marginTop: '8px',
         }}>
           {[
-            { icon: '✉', value: header.email },
-            { icon: '📞', value: header.phone },
+            { icon: 'Email:', value: header.email },
+            { icon: 'Tel:', value: header.phone },
           ].filter((c) => c.value).map((c, i) => (
             <span key={i} style={{
               color: 'rgba(255,255,255,0.75)',

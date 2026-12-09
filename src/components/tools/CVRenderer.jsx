@@ -172,10 +172,10 @@ export default forwardRef(function CVRenderer({ sections, header, style }, ref) 
         alignItems: 'center',
       }}>
         {[
-          { icon: '✉', value: header.email },
-          { icon: '📞', value: header.phone },
-          { icon: '📍', value: header.location },
-          { icon: '🔗', value: header.linkedin },
+          { icon: 'Email:', value: header.email },
+          { icon: 'Tel:', value: header.phone },
+          { icon: 'Loc:', value: header.location },
+          { icon: 'Web:', value: header.linkedin },
         ].filter((c) => c.value).map((c, i) => (
           <div key={i} style={{
             display: 'flex',

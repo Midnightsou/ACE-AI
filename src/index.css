@@ -62,3 +62,10 @@ html, body, #root {
 @media (prefers-reduced-motion: reduce) {
   .auth-enter { animation: none; }
 }
+
+/* Prevent mobile browser zoom when focusing inputs */
+@media screen and (max-width: 768px) {
+  input, textarea, select {
+    font-size: 16px !important;
+  }
+}

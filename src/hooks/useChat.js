@@ -3,6 +3,7 @@ import { useChatStore } from '../store/chatStore'
 import { useConversationStore } from '../store/conversationStore'
 import { useUserStore } from '../store/userStore'
 import { streamCompletion, complete, MODELS } from '../services/deepseekClient'
+import { canUseModel, getModelById } from '../config/models.js'
 import { buildSystemPrompt } from '../prompts/systemPrompt'
 import {
   createConversation,
@@ -178,10 +179,21 @@ export function useChat() {
     }
 
     const profile = user?.profile
+    const selectedModel = getModelById(useChatStore.getState().selectedModelId)
+    if (!canUseModel(selectedModel, profile)) {
+      useChatStore.getState().setSelectedModelId('hermes-fast')
+      addMessage({
+        role: 'assistant',
+        content: `${selectedModel.label} is locked on your current plan. Upgrade to access it.`,
+      })
+      return { blocked: true }
+    }
+
     let usage
     if (editIndex == null && user?.uid) {
       try {
-        usage = await reserveMessageSlot(user.uid)
+        const isHeavyPrompt = selectedModel.thinkingLevel !== 'off' || /```|\\frac|\\int|\\sum|solve\s+for|differentiate|integrate/i.test(text)
+        usage = await reserveMessageSlot(user.uid, isHeavyPrompt ? 2 : 1)
       } catch (err) {
         console.error('Unable to verify message limit:', err)
         addMessage({
@@ -306,7 +318,13 @@ export function useChat() {
       const contextMessages = editIndex == null
         ? currentMessages
         : currentMessages.slice(0, editIndex + 1)
-      const basePrompt = buildSystemPrompt(profile, contextMessages, summaryRef.current)
+      const thinkingHint = selectedModel.thinkingLevel === 'low'
+        ? '\n\nUse concise reasoning and provide a clear answer with brief, structured supporting steps.'
+        : selectedModel.thinkingLevel === 'high'
+          ? '\n\nReason carefully and verify complex details. Present the conclusion with a concise summary of key supporting reasons.'
+          : ''
+      const basePrompt =
+        buildSystemPrompt(profile, contextMessages, summaryRef.current) + thinkingHint
       const fullSystemPrompt = searchSystemContext
         ? basePrompt + '\n\n' + searchSystemContext
         : basePrompt
@@ -335,13 +353,17 @@ export function useChat() {
       let fullContent = ''
 
       fullContent = await streamCompletion({
-        model: fileContext?.type === 'image' ? MODELS.vision : MODELS.chat,
+        model: fileContext?.type === 'image'
+          ? MODELS.vision
+          : selectedModel.apiModel || MODELS.chat,
         messages: [
           { role: 'system', content: fullSystemPrompt },
           ...historyMessages,
         ],
         temperature: 0.5,
-        maxTokens: 4096,
+        maxTokens: fileContext?.type === 'image'
+          ? 4096
+          : selectedModel.maxTokens || 4096,
         onChunk: (content) => setStreamingContent(content),
         signal: abortRef.current.signal,
       })

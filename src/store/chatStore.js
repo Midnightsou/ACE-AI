@@ -1,3 +1,4 @@
+import { AI_MODELS } from '../config/models.js'
 import { create } from 'zustand'
 
 export const useChatStore = create((set) => ({
@@ -5,7 +6,17 @@ export const useChatStore = create((set) => ({
   loading: false,
   streamingContent: '',
   restoredConvId: null, // tracks which conversation is loaded
+  selectedModelId: 'hermes-fast',
+  thinkingLevel: 'off',
 
+  setSelectedModelId: (selectedModelId) =>
+    set({
+      selectedModelId,
+      thinkingLevel:
+        AI_MODELS.find((model) => model.id === selectedModelId)?.thinkingLevel ??
+        'off',
+    }),
+  setThinkingLevel: (thinkingLevel) => set({ thinkingLevel }),
   addMessage: (message) =>
     set((state) => ({ messages: [...state.messages, message] })),
   setMessages: (messages) => set({ messages }),

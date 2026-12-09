@@ -6,6 +6,8 @@ import { useLocation } from 'react-router-dom'
 import { useNavigate } from 'react-router-dom'
 import { useToolSession } from '../../hooks/useToolSession'
 import ToolLayout from './ToolLayout'
+import CVStylePicker from './CVStylePicker'
+import { defaultStyle, fonts, palettes } from '../../tools/cvStyles'
 import { buildOutlinePrompt, buildSectionPrompt } from '../../prompts/tools/essayPrompt'
 import { getToolById } from '../../tools/registry'
 import { streamCompletion, MODELS } from '../../services/deepseekClient'
@@ -98,31 +100,90 @@ export default function EssayWriter() {
     yoruba: 'Yoruba',
     hausa: 'Hausa',
   }[user?.profile?.language || 'english']
-  const { saveSession, loadSession } = useToolSession('essay-writer', 'Essay Writer', '📝')
+  const { saveSession, loadSession, restoring, resetSession } = useToolSession('essay-writer', 'Essay Writer', '📝')
+  const [loading, setLoading] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [style, setStyle] = useState(defaultStyle)
+  const [showStylePicker, setShowStylePicker] = useState(false)
+  const sessionId = location.state?.sessionId
+  const loadSessionRef = useRef(loadSession)
+  const saveSessionRef = useRef(saveSession)
+  loadSessionRef.current = loadSession
+  saveSessionRef.current = saveSession
+  const restorePendingRef = useRef(Boolean(sessionId))
+  const restoreSessionIdRef = useRef(sessionId)
+  const saveQueueRef = useRef({ saving: false, pending: null })
+  const [restoreVersion, setRestoreVersion] = useState(0)
+
   // ── Session restore ───────────────────────────────
   useEffect(() => {
-    const sid = location.state?.sessionId
-    if (!sid) return
-    loadSession(sid).then((saved) => {
+    if (restoreSessionIdRef.current !== sessionId) {
+      restoreSessionIdRef.current = sessionId
+      restorePendingRef.current = Boolean(sessionId)
+    }
+    if (!sessionId) {
+      restorePendingRef.current = false
+      return
+    }
+
+    let active = true
+    loadSessionRef.current(sessionId).then((saved) => {
+      if (!active) return
       if (!saved) return
       if (saved.form) Object.entries(saved.form).forEach(([k, v]) => updateForm(k, v))
-      if (saved.outline) setOutline(saved.outline)
-      if (saved.essay) {
-        setEssay(saved.essay)
-        setStage('essay')
-        setStep(2)
+      setOutline(saved.outline || '')
+      setEssay(saved.essay || '')
+      setLiveEssay(saved.liveEssay ?? saved.essay ?? '')
+      if (saved.style) {
+        setStyle({
+          font: fonts.find((font) => font.id === saved.style.font?.id) || defaultStyle.font,
+          palette: palettes.find((palette) => palette.id === saved.style.palette?.id) || defaultStyle.palette,
+        })
       }
+      if (saved.stage !== undefined) setStage(saved.stage)
+      else if (saved.essay || saved.liveEssay) setStage('essay')
+      else if (saved.outline) setStage('outline')
+      if (saved.step !== undefined) setStep(saved.step)
+      else if (saved.essay || saved.liveEssay) setStep(2)
+      setGeneratingSection('')
+      restorePendingRef.current = false
+      setRestoreVersion((version) => version + 1)
+    }).catch((err) => {
+      console.error('Essay session restore error:', err)
     })
-  }, [location.state?.sessionId, loadSession, setEssay, setOutline, setStage, setStep, updateForm])
+
+    return () => { active = false }
+  }, [sessionId, setEssay, setGeneratingSection, setLiveEssay, setOutline, setStage, setStep, updateForm])
 
   useEffect(() => {
-    if (!essay && !outline) return
-    const state = { form, outline, essay, step, stage }
+    if (restorePendingRef.current || restoring || loading || (!essay && !liveEssay && !outline)) return
+    const state = { form, style, outline, essay, liveEssay, step, stage }
     const title = `Essay — ${form.topic?.slice(0, 40) || 'Untitled'}`
-    saveSession(state, title)
-  }, [essay, outline, form, saveSession, stage, step])
+    const signature = JSON.stringify(state)
+    const queue = saveQueueRef.current
+    if (queue.lastSignature === signature) return
+    queue.lastSignature = signature
+    queue.pending = { state, title }
+    if (queue.saving) return
+    queue.saving = true
+    const savePending = async () => {
+      try {
+        while (queue.pending) {
+          const pending = queue.pending
+          queue.pending = null
+          await saveSessionRef.current(pending.state, pending.title)
+        }
+      } finally {
+        queue.saving = false
+        if (queue.pending) {
+          queue.saving = true
+          void savePending()
+        }
+      }
+    }
+    void savePending()
+  }, [essay, form, liveEssay, loading, outline, restoreVersion, restoring, stage, step, style])
 
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [premiumPrompt, setPremiumPrompt] = useState(false)
   const essayChat = useEssayChat((updated) => setLiveEssay(updated))
@@ -275,21 +336,46 @@ export default function EssayWriter() {
     }
   }
 
-  function handleDownload() {
-    if (!currentEssay) return
-    const blob = new Blob([currentEssay], { type: 'text/plain' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${form.topic.slice(0, 30).replace(/\s+/g, '_')}_essay.txt`
-    a.click()
-    URL.revokeObjectURL(url)
+  async function handleDownload() {
+    if (!currentEssay || loading || exporting) return
+    const filename = form.topic.slice(0, 30).replace(/[^\w-]+/g, '_') || 'essay'
+    let exportedPDF = false
+    setExporting(true)
+    try {
+      if (essayRef.current) {
+        const { exportElementToPdf } = await import('../../utils/exportPdf')
+        await exportElementToPdf(essayRef.current, {
+          margin: 10,
+          filename: `${filename}.pdf`,
+        })
+        exportedPDF = true
+      }
+    } catch (err) {
+      console.error('Essay PDF export error:', err)
+    } finally {
+      setExporting(false)
+    }
+
+    if (!exportedPDF) {
+      const blob = new Blob([currentEssay], { type: 'text/plain' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${filename}_essay.txt`
+      a.click()
+      URL.revokeObjectURL(url)
+    }
   }
 
   function handleReset() {
     reset()
     essayChat.reset()
     setError(null)
+    setStyle(defaultStyle)
+    setShowStylePicker(false)
+    resetSession()
+    saveQueueRef.current.lastSignature = null
+    saveQueueRef.current.pending = null
   }
 
   function canProceed() {
@@ -530,6 +616,12 @@ export default function EssayWriter() {
 
   return (
     <ToolLayout tool={tool}>
+      {restoring && (
+        <div className="flex items-center gap-2 px-4 py-2 bg-violet-50 border-b border-violet-100 text-xs text-violet-600">
+          <div className="w-3 h-3 border-2 border-violet-500 border-t-transparent rounded-full animate-spin" />
+          Restoring your essay session...
+        </div>
+      )}
       <div className="flex h-full">
 
         {/* ── Left panel ── */}
@@ -696,12 +788,13 @@ export default function EssayWriter() {
 
                   <button
                     onClick={handleDownload}
-                    className="w-full py-3 bg-violet-600 hover:bg-violet-700 text-white text-sm font-medium rounded-xl transition-colors flex items-center justify-center gap-2"
+                    disabled={exporting}
+                    className="w-full py-3 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-medium rounded-xl transition-colors flex items-center justify-center gap-2"
                   >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                       <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/>
                     </svg>
-                    Download essay
+                    {exporting ? 'Exporting PDF…' : 'Download PDF'}
                   </button>
 
                   <div className="flex gap-2">
@@ -826,17 +919,32 @@ export default function EssayWriter() {
               )}
             </div>
             {currentEssay && (
-              <button
-                onClick={handleDownload}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-medium rounded-lg transition-colors"
-              >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                  <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/>
-                </svg>
-                Download
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowStylePicker((value) => !value)}
+                  className="px-3 py-1.5 border border-zinc-200 text-zinc-600 text-xs font-medium rounded-lg hover:bg-zinc-50 transition-colors"
+                >
+                  Style
+                </button>
+                <button
+                  onClick={handleDownload}
+                  disabled={loading || exporting}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-medium rounded-lg transition-colors"
+                >
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                    <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/>
+                  </svg>
+                  {exporting ? 'Exporting…' : 'Download PDF'}
+                </button>
+              </div>
             )}
           </div>
+
+          {showStylePicker && currentEssay && (
+            <div className="bg-white border-b border-zinc-100 px-6 py-4">
+              <CVStylePicker style={style} onChange={setStyle} />
+            </div>
+          )}
 
           {/* Content */}
           <div className="flex-1 px-8 py-8 flex justify-center">
@@ -868,13 +976,21 @@ export default function EssayWriter() {
 
               {/* Essay document */}
               {(stage === 'essay' || currentEssay) && (
-                <div ref={essayRef} className="bg-white rounded-2xl shadow-sm border border-zinc-100 overflow-hidden">
+                <div
+                  ref={essayRef}
+                  className="bg-white rounded-2xl shadow-sm border border-zinc-100 overflow-hidden"
+                  style={{ fontFamily: style.font.family }}
+                >
                   {/* Header */}
-                  <div className="px-10 pt-10 pb-6 border-b border-zinc-50">
-                    <h1 className="text-2xl font-bold text-zinc-900 leading-tight">{form.topic}</h1>
+                  <div className="px-10 pt-10 pb-6 border-b" style={{ borderColor: `${style.palette.accent}30` }}>
+                    <h1 className="text-2xl font-bold leading-tight" style={{ color: style.palette.sidebar }}>{form.topic}</h1>
                     <div className="flex flex-wrap items-center gap-2 mt-3">
                       {[form.essayType, form.academicLevel, form.writingStyle, form.citationStyle !== 'None' && form.citationStyle].filter(Boolean).map((tag) => (
-                        <span key={tag} className="text-xs text-zinc-400 bg-zinc-50 px-2 py-1 rounded-lg">
+                        <span
+                          key={tag}
+                          className="text-xs px-2 py-1 rounded-lg"
+                          style={{ color: style.palette.accent, backgroundColor: style.palette.light }}
+                        >
                           {tag}
                         </span>
                       ))}
@@ -894,9 +1010,9 @@ export default function EssayWriter() {
                         return (
                           <p key={i} className={
                             isHeader
-                              ? 'text-base font-bold text-zinc-900 mt-8 mb-3'
+                              ? 'text-base font-bold mt-8 mb-3'
                               : 'text-sm leading-[1.9] text-zinc-700'
-                          }>
+                          } style={isHeader ? { color: style.palette.accent } : undefined}>
                             {line}
                           </p>
                         )
@@ -938,12 +1054,13 @@ export default function EssayWriter() {
           <div className="md:hidden fixed bottom-4 right-4 z-10">
             <button
               onClick={handleDownload}
-              className="flex items-center gap-2 px-4 py-3 bg-violet-600 text-white text-sm font-medium rounded-xl shadow-lg"
+              disabled={loading || exporting}
+              className="flex items-center gap-2 px-4 py-3 bg-violet-600 disabled:opacity-50 text-white text-sm font-medium rounded-xl shadow-lg"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/>
               </svg>
-              Download
+              {exporting ? 'Exporting…' : 'Download PDF'}
             </button>
           </div>
         )}

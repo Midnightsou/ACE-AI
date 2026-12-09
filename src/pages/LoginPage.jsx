@@ -61,7 +61,7 @@ export default function LoginPage() {
         </div>
         <form onSubmit={handleLogin} className="flex flex-col gap-4" noValidate>
           <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" autoComplete="email" required {...emailProps} />
-          <Input label="Password" type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" autoComplete="current-password" required hidePasswordToggle />
+          <Input label="Password" type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" autoComplete="current-password" required hidePasswordToggle />
           <div className="flex items-center justify-between">
             <label className="flex min-h-11 items-center gap-2.5 text-[13.5px] text-zinc-500">
               <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} className="h-4 w-4 accent-violet-600" />

@@ -6,15 +6,16 @@ import DojoMindMap from './DojoMindMap'
 import DojoPodcast from './DojoPodcast'
 import DojoReport from './DojoReport'
 import SourcePanel from './SourcePanel'
+import MonoIcon from '../../ui/MonoIcon'
 
 const TABS = [
-  { id: 'chat', label: 'Chat', icon: '💬' },
-  { id: 'flashcards', label: 'Flashcards', icon: '🃏' },
-  { id: 'mindmap', label: 'Mind Map', icon: '🗺' },
-  { id: 'concepts', label: 'Concepts', icon: '💡' },
-  { id: 'quiz', label: 'Quiz', icon: '❓' },
-  { id: 'report', label: 'Report', icon: '📊' },
-  { id: 'podcast', label: 'Podcast', icon: '🎙' },
+  { id: 'chat', label: 'Chat', icon: 'chat' },
+  { id: 'flashcards', label: 'Flashcards', icon: 'flashcards' },
+  { id: 'mindmap', label: 'Mind Map', icon: 'mindmap' },
+  { id: 'concepts', label: 'Concepts', icon: 'concepts' },
+  { id: 'quiz', label: 'Quiz', icon: 'quiz' },
+  { id: 'report', label: 'Report', icon: 'report' },
+  { id: 'podcast', label: 'Podcast', icon: 'podcast' },
 ]
 
 export default function Dojo({ onOpenMenu }) {
@@ -69,7 +70,7 @@ export default function Dojo({ onOpenMenu }) {
                 : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
             }`}
           >
-            <span className="mr-1">{tab.icon}</span>
+            <MonoIcon name={tab.icon} size={14} className="mr-1.5 -mt-0.5" />
             {tab.label}
           </button>
         ))}

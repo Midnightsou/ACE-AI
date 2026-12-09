@@ -126,6 +126,7 @@ export default function App() {
   if (showSplash) {
     return (
       <LiquidAcyIntro
+        autoDismissMs={0}
         oncePerSession
         storageKey="splashShown"
         onComplete={handleSplashComplete}

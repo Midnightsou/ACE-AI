@@ -1,7 +1,8 @@
 export const PLANS = {
   free: {
     id: 'free',
-    name: 'Free',
+    name: 'Hermes',
+    tierLabel: 'Free',
     price: 0,
     currency: 'NGN',
     interval: null,
@@ -15,24 +16,25 @@ export const PLANS = {
     },
     features: [
       '20 AI messages, then a 5-hour cooldown',
+      'Hermes Fast model (standard speed)',
       'Access to all tools (limited)',
       '5 tool generations per day',
       'Dojo — 2 sources max',
       'Essays up to 2,000 words',
       'All supported languages',
-      'Standard response speed',
     ],
     notIncluded: [
-      '200 AI messages per day',
-      'Priority AI speed',
-      'Essays up to 5,000 words',
+      'Athena Thinking (Low) & priority speed',
+      'Apollo Thinking (High) deep reasoning',
+      '200+ AI messages per day',
       'Unlimited Dojo sources',
-      'CV PDF export',
+      'CV & Cover Letter PDF export',
     ],
   },
   pro: {
     id: 'pro',
-    name: 'Pro',
+    name: 'Athena',
+    tierLabel: 'Pro',
     price: 3000,
     currency: 'NGN',
     interval: 'month',
@@ -46,23 +48,23 @@ export const PLANS = {
     },
     features: [
       '200 AI messages per day',
+      'Unlocks Athena (Thinking: Low) + Hermes Fast',
       'All tools — unlimited',
       '50 tool generations per day',
       'Dojo — 10 sources',
       'Essays up to 5,000 words',
       'All supported languages',
-      'Priority AI speed',
       'CV & Cover Letter PDF export',
-      
     ],
     notIncluded: [
+      'Apollo Thinking (High) deep mode',
       'Unlimited messages',
-      'Team collaboration',
     ],
   },
   proPlus: {
     id: 'proPlus',
-    name: 'Premium',
+    name: 'Apollo',
+    tierLabel: 'Premium',
     price: 20000,
     currency: 'NGN',
     interval: 'month',
@@ -76,16 +78,14 @@ export const PLANS = {
     },
     features: [
       'Unlimited AI messages',
+      'Unlocks Apollo (Thinking: High) + Athena + Hermes',
       'All tools — unlimited',
       'Unlimited tool generations',
       'Dojo — unlimited sources',
       'Essays up to 7,000 words',
       'All supported languages',
-      'Fastest AI speed (R1 for all)',
       'CV & Cover Letter PDF export',
-      
-      'Priority support',
-      'Early access to new features',
+      'Priority support & early multi-AI access',
     ],
     notIncluded: [],
   },
@@ -125,11 +125,11 @@ export function canUseFeature(profile, feature, currentCount = 0) {
 
 export function getUpgradeMessage(feature) {
   const messages = {
-    message: "You've used all 20 free messages in this window. Upgrade to Pro or Premium, or come back after the 5-hour cooldown.",
-    toolGeneration: "You've reached your daily tool limit. Upgrade to Pro for 50 generations/day.",
-    dojoSource: "Free plan allows 2 sources. Upgrade to Pro for up to 10 sources.",
-    imageGeneration: "Image generation is a Pro feature.",
-    pdfExport: "PDF export is a Pro feature. Upgrade to download your documents.",
+    message: "You've used all 20 free messages in this window. Upgrade to Athena or Apollo, or come back after the 5-hour cooldown.",
+    toolGeneration: "You've reached your daily tool limit. Upgrade to Athena for 50 generations/day.",
+    dojoSource: "Hermes (Free) allows 2 sources. Upgrade to Athena for up to 10 sources.",
+    imageGeneration: 'Image generation requires Athena or Apollo.',
+    pdfExport: 'PDF export requires Athena or Apollo. Upgrade to download your documents.',
   }
-  return messages[feature] || "Upgrade to Pro to access this feature."
+  return messages[feature] || 'Upgrade to Athena to access this feature.'
 }

@@ -2,10 +2,10 @@ import { useUserStore } from '../../store/userStore'
 import { updateProfile } from '../../services/memory'
 
 const languages = [
-  { code: 'english', label: 'English', flag: '🇬🇧' },
-  { code: 'pidgin', label: 'Pidgin', flag: '🇳🇬' },
-  { code: 'yoruba', label: 'Yoruba', flag: '🟢' },
-  { code: 'hausa', label: 'Hausa', flag: '🔵' },
+  { code: 'english', label: 'English' },
+  { code: 'pidgin', label: 'Pidgin' },
+  { code: 'yoruba', label: 'Yoruba' },
+  { code: 'hausa', label: 'Hausa' },
 ]
 
 export default function LanguageToggle({ onClose }) {
@@ -48,7 +48,6 @@ export default function LanguageToggle({ onClose }) {
               : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
             }`}
         >
-          <span>{lang.flag}</span>
           <span>{lang.label}</span>
           {currentLanguage === lang.code && (
             <span className="ml-auto text-xs opacity-70">Active</span>

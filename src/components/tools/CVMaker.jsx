@@ -12,14 +12,30 @@ import { ToolField, ToolTextarea, GenerateButton } from './ToolInput'
 import { buildCVPrompt } from '../../prompts/tools/cvMakerPrompt'
 import { parseCV, extractHeaderInfo } from '../../utils/cvParser'
 import { getToolById } from '../../tools/registry'
+import { defaultStyle, fonts, palettes } from '../../tools/cvStyles'
 
 const tool = getToolById('cv-maker')
 const STEPS = ['Personal', 'Experience', 'Education', 'Skills', 'Style', 'Preview']
+const EMPTY_FORM = {
+  fullName: '',
+  email: '',
+  phone: '',
+  location: '',
+  linkedin: '',
+  targetRole: '',
+  summary: '',
+  experience: '',
+  education: '',
+  skills: '',
+  certifications: '',
+  hobbies: '',
+  additional: '',
+}
 
 export default function CVMaker() {
   // ── All hooks must be first ──────────────────────
   const location = useLocation()
-  const { saveSession, loadSession, restoring } = useToolSession('cv-maker', 'CV Maker', '📄')
+  const { saveSession, loadSession, restoring, resetSession } = useToolSession('cv-maker', 'CV Maker', '📄')
 
   const step = useCVMakerStore((s) => s.step)
   const form = useCVMakerStore((s) => s.form)
@@ -33,34 +49,80 @@ export default function CVMaker() {
   const setOutput = useCVMakerStore((s) => s.setOutput)
   const setLiveCV = useCVMakerStore((s) => s.setLiveCV)
   const reset = useCVMakerStore((s) => s.reset)
-
+  const { streaming, loading, error, generate } = useTool('cv-maker')
+  const sessionId = location.state?.sessionId
+  const loadSessionRef = useRef(loadSession)
+  const saveSessionRef = useRef(saveSession)
+  loadSessionRef.current = loadSession
+  saveSessionRef.current = saveSession
+  const restorePendingRef = useRef(Boolean(sessionId))
+  const restoreSessionIdRef = useRef(sessionId)
+  const saveQueueRef = useRef({ saving: false, pending: null })
+  const [restoreVersion, setRestoreVersion] = useState(0)
 
   useEffect(() => {
-    const sid = location.state?.sessionId
-    if (!sid) return
-    loadSession(sid).then((saved) => {
+    if (restoreSessionIdRef.current !== sessionId) {
+      restoreSessionIdRef.current = sessionId
+      restorePendingRef.current = Boolean(sessionId)
+    }
+    if (!sessionId) {
+      restorePendingRef.current = false
+      return
+    }
+
+    let active = true
+    loadSessionRef.current(sessionId).then((saved) => {
+      if (!active) return
       if (!saved) return
-      if (saved.form) setForm(saved.form)
-      if (saved.style) setStyle(saved.style)
-      if (saved.output) {
-        setOutput(saved.output)
-        setLiveCV(saved.output)
-        setStep(3)
+      if (saved.form) setForm({ ...EMPTY_FORM, ...saved.form })
+      if (saved.style) {
+        setStyle({
+          font: fonts.find((font) => font.id === saved.style.font?.id) || defaultStyle.font,
+          palette: palettes.find((palette) => palette.id === saved.style.palette?.id) || defaultStyle.palette,
+        })
       }
+      setOutput(saved.output || '')
+      setLiveCV(saved.liveCV ?? saved.output ?? '')
+      if (saved.output || saved.liveCV) setStep(5)
+      else if (saved.step !== undefined) setStep(saved.step)
+      restorePendingRef.current = false
+      setRestoreVersion((version) => version + 1)
+    }).catch((err) => {
+      console.error('CV maker session restore error:', err)
     })
-  }, [location.state?.sessionId, loadSession, setForm, setLiveCV, setOutput, setStep, setStyle])
 
+    return () => { active = false }
+  }, [sessionId, setForm, setLiveCV, setOutput, setStep, setStyle])
 
+  useEffect(() => {
+    if (restorePendingRef.current || restoring || loading || streaming || (!output && !liveCV)) return
+    const state = { form, style, output, liveCV, step }
+    const title = `CV — ${form.fullName || form.targetRole || 'Untitled'}`
+    const signature = JSON.stringify(state)
+    const queue = saveQueueRef.current
+    if (queue.lastSignature === signature) return
+    queue.lastSignature = signature
+    queue.pending = { state, title }
+    if (queue.saving) return
+    queue.saving = true
+    const savePending = async () => {
+      try {
+        while (queue.pending) {
+          const pending = queue.pending
+          queue.pending = null
+          await saveSessionRef.current(pending.state, pending.title)
+        }
+      } finally {
+        queue.saving = false
+        if (queue.pending) {
+          queue.saving = true
+          void savePending()
+        }
+      }
+    }
+    void savePending()
+  }, [form, liveCV, loading, output, restoreVersion, restoring, step, streaming, style])
 
-
-  // Save to Firestore whenever output changes
-   useEffect(() => {
-     if (!output) return
-     const title = `CV — ${form.fullName || form.targetRole || 'Untitled'}`
-     saveSession({ form, style, output, step }, title)
-   }, [output, form, saveSession, step, style])
-
-  const { streaming, loading, error, generate } = useTool('cv-maker')
   const cvRef = useRef(null)
   const [downloading, setDownloading] = useState(false)
 
@@ -89,17 +151,11 @@ export default function CVMaker() {
     if (!cvRef.current) return
     setDownloading(true)
     try {
-      const html2pdf = (await import('html2pdf.js')).default
-      await html2pdf()
-        .set({
-          margin: 0,
-          filename: `${form.fullName.replace(/\s+/g, '_')}_CV.pdf`,
-          image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, letterRendering: true },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        })
-        .from(cvRef.current)
-        .save()
+      const { exportElementToPdf } = await import('../../utils/exportPdf')
+      await exportElementToPdf(cvRef.current, {
+        margin: 0,
+        filename: `${(form.fullName || 'CV').replace(/\s+/g, '_')}_CV.pdf`,
+      })
     } catch (err) {
       console.error('PDF error:', err)
       alert('Failed to export PDF. Try again.')
@@ -113,21 +169,10 @@ export default function CVMaker() {
     cvChat.reset()
     setLiveCV('')
     setStep(0)
-    setForm({
-  fullName: '',
-  email: '',
-  phone: '',
-  location: '',
-  linkedin: '',
-  targetRole: '',
-  summary: '',
-  experience: '',
-  education: '',
-  skills: '',
-  certifications: '',
-  hobbies: '',
-  additional: '',
-})
+    setForm({ ...EMPTY_FORM })
+    resetSession()
+    saveQueueRef.current.lastSignature = null
+    saveQueueRef.current.pending = null
   }
 
   // Use liveCV (from chat refinements) or original output

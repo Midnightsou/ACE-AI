@@ -1,4 +1,6 @@
+import { useRef, useState } from 'react'
 import { useToast } from '../../components/ui/Toast'
+import { defaultStyle } from '../../tools/cvStyles'
 
 function parseEmail(content) {
   if (!content) return { subject: '', body: '' }
@@ -14,9 +16,12 @@ function parseEmail(content) {
   return { subject, body }
 }
 
-export default function EmailPreview({ content, streaming, recipientName, senderName }) {
+export default function EmailPreview({ content, streaming, recipientName, senderName, style = defaultStyle }) {
   const { toast } = useToast()
+  const previewRef = useRef(null)
+  const [downloading, setDownloading] = useState(false)
   const { subject, body } = parseEmail(content)
+  const { font, palette } = style || defaultStyle
 
   async function handleCopy() {
     if (!content) return
@@ -26,6 +31,24 @@ export default function EmailPreview({ content, streaming, recipientName, sender
     toast.success('Copied to clipboard')
   }
 
+  async function handleDownloadPDF() {
+    if (!previewRef.current || !content || streaming || downloading) return
+    setDownloading(true)
+    try {
+      const { exportElementToPdf } = await import('../../utils/exportPdf')
+      await exportElementToPdf(previewRef.current, {
+        margin: 12,
+        filename: `${(subject || 'Email').slice(0, 30).replace(/\s+/g, '_')}.pdf`,
+      })
+      toast.success('Email PDF downloaded')
+    } catch (err) {
+      console.error('Email PDF export error:', err)
+      toast.error('Failed to export PDF')
+    } finally {
+      setDownloading(false)
+    }
+  }
+
   return (
     <div className="flex flex-col h-full">
 
@@ -33,16 +56,25 @@ export default function EmailPreview({ content, streaming, recipientName, sender
       <div className="px-6 py-3 bg-white border-b border-zinc-100 flex items-center justify-between">
         <p className="text-xs text-zinc-400">Live preview</p>
         {content && !streaming && (
-          <button
-            onClick={handleCopy}
-            className="flex items-center gap-1.5 text-xs text-zinc-500 hover:text-violet-600 transition-colors"
-          >
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <rect x="9" y="9" width="13" height="13" rx="2"/>
-              <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
-            </svg>
-            Copy email
-          </button>
+          <div className="flex items-center gap-4">
+            <button
+              onClick={handleDownloadPDF}
+              disabled={downloading}
+              className="text-xs text-zinc-500 hover:text-violet-600 transition-colors disabled:opacity-50"
+            >
+              {downloading ? 'Exporting PDF…' : 'Download PDF'}
+            </button>
+            <button
+              onClick={handleCopy}
+              className="flex items-center gap-1.5 text-xs text-zinc-500 hover:text-violet-600 transition-colors"
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <rect x="9" y="9" width="13" height="13" rx="2"/>
+                <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
+              </svg>
+              Copy email
+            </button>
+          </div>
         )}
       </div>
 
@@ -58,7 +90,11 @@ export default function EmailPreview({ content, streaming, recipientName, sender
             </p>
           </div>
         ) : (
-          <div className="bg-white rounded-2xl shadow-sm border border-zinc-100 overflow-hidden max-w-2xl mx-auto">
+          <div
+            ref={previewRef}
+            className="bg-white rounded-2xl shadow-sm border border-zinc-100 overflow-hidden max-w-2xl mx-auto"
+            style={{ fontFamily: font.family, borderTop: `3px solid ${palette.accent}` }}
+          >
 
             {/* Email header */}
             <div className="px-6 py-4 border-b border-zinc-50">
@@ -81,7 +117,7 @@ export default function EmailPreview({ content, streaming, recipientName, sender
 
               {/* Subject */}
               {subject ? (
-                <h2 className="text-base font-semibold text-zinc-900 leading-tight">
+                <h2 className="text-base font-semibold leading-tight" style={{ color: palette.sidebar }}>
                   {subject}
                   {streaming && (
                     <span className="inline-block w-1.5 h-4 bg-violet-500 ml-1 animate-pulse rounded-sm align-middle" />

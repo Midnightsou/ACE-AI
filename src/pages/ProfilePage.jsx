@@ -10,12 +10,13 @@ import ThemeToggle from '../components/ui/ThemeToggle'
 import { getUserPlan } from '../config/pricing'
 import { useToast } from '../components/ui/Toast'
 import GrimMascot from '../components/GrimMascot'
+import MonoIcon from '../components/ui/MonoIcon'
 
 const languages = [
-  { code: 'english', label: 'English', flag: '🇬🇧' },
-  { code: 'pidgin', label: 'Pidgin', flag: '🇳🇬' },
-  { code: 'yoruba', label: 'Yoruba', flag: '🟢' },
-  { code: 'hausa', label: 'Hausa', flag: '🔵' },
+  { code: 'english', label: 'English' },
+  { code: 'pidgin', label: 'Pidgin' },
+  { code: 'yoruba', label: 'Yoruba' },
+  { code: 'hausa', label: 'Hausa' },
 ]
 
 function VerifyEmailButton() {
@@ -367,7 +368,6 @@ export default function ProfilePage() {
                         : 'border-zinc-200 text-zinc-600 hover:border-violet-300'
                       }`}
                   >
-                    <span className="text-lg">{lang.flag}</span>
                     <span className="font-medium">{lang.label}</span>
                     {language === lang.code && (
                       <span className="ml-auto text-xs text-violet-500 font-medium">Active</span>

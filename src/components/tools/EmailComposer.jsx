@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useEmailStore } from '../../store/emailStore'
 import { useToolSession } from '../../hooks/useToolSession'
@@ -13,6 +13,8 @@ import {
   purposeTemplates,
 } from '../../prompts/tools/emailPrompt'
 import { streamCompletion, MODELS } from '../../services/deepseekClient'
+import CVStylePicker from './CVStylePicker'
+import { defaultStyle, fonts, palettes } from '../../tools/cvStyles'
 
 const CHAT_SUGGESTIONS = [
   'Make it shorter',
@@ -31,33 +33,92 @@ export default function EmailComposer() {
   const [streaming, setStreaming] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+  const [style, setStyle] = useState(defaultStyle)
+  const [showStylePicker, setShowStylePicker] = useState(false)
 
   // Chat refinement
   const [chatMessages, setChatMessages] = useState([])
   const [chatInput, setChatInput] = useState('')
   const [chatLoading, setChatLoading] = useState(false)
+  const sessionId = location.state?.sessionId
+  const loadSessionRef = useRef(loadSession)
+  const saveSessionRef = useRef(saveSession)
+  loadSessionRef.current = loadSession
+  saveSessionRef.current = saveSession
+  const restorePendingRef = useRef(Boolean(sessionId))
+  const restoreSessionIdRef = useRef(sessionId)
+  const saveQueueRef = useRef({ saving: false, pending: null })
+  const [restoreVersion, setRestoreVersion] = useState(0)
 
   const currentEmail = liveOutput || output
   const canGenerate = form.purpose.trim() && form.keyPoints.trim()
 
   // Restore session from Recent click
   useEffect(() => {
-    const sid = location.state?.sessionId
-    if (!sid) return
-    loadSession(sid).then((saved) => {
+    if (restoreSessionIdRef.current !== sessionId) {
+      restoreSessionIdRef.current = sessionId
+      restorePendingRef.current = Boolean(sessionId)
+    }
+    if (!sessionId) {
+      restorePendingRef.current = false
+      return
+    }
+
+    let active = true
+    loadSessionRef.current(sessionId).then((saved) => {
+      if (!active) return
       if (!saved) return
       if (saved.form) {
         Object.entries(saved.form).forEach(([k, v]) => updateForm(k, v))
       }
-      if (saved.output) {
-        setOutput(saved.output)
-        setLiveOutput(saved.output)
+      setOutput(saved.output || '')
+      setLiveOutput(saved.liveOutput ?? saved.output ?? '')
+      if (saved.style) {
+        setStyle({
+          font: fonts.find((font) => font.id === saved.style.font?.id) || defaultStyle.font,
+          palette: palettes.find((palette) => palette.id === saved.style.palette?.id) || defaultStyle.palette,
+        })
       }
-      if (saved.chatMessages) {
-        setChatMessages(saved.chatMessages)
-      }
+      if (saved.chatMessages) setChatMessages(saved.chatMessages)
+      restorePendingRef.current = false
+      setRestoreVersion((version) => version + 1)
+    }).catch((err) => {
+      console.error('Email session restore error:', err)
     })
-  }, [location.state?.sessionId, loadSession, setLiveOutput, setOutput, updateForm])
+
+    return () => { active = false }
+  }, [sessionId, setLiveOutput, setOutput, updateForm])
+
+  useEffect(() => {
+    if (restorePendingRef.current || restoring || streaming || loading || chatLoading ||
+      (!output && !liveOutput)) return
+
+    const state = { form, style, output, liveOutput, chatMessages }
+    const title = `Email — ${form.purpose.slice(0, 40)}`
+    const signature = JSON.stringify(state)
+    const queue = saveQueueRef.current
+    if (queue.lastSignature === signature) return
+    queue.lastSignature = signature
+    queue.pending = { state, title }
+    if (queue.saving) return
+    queue.saving = true
+    const savePending = async () => {
+      try {
+        while (queue.pending) {
+          const pending = queue.pending
+          queue.pending = null
+          await saveSessionRef.current(pending.state, pending.title)
+        }
+      } finally {
+        queue.saving = false
+        if (queue.pending) {
+          queue.saving = true
+          void savePending()
+        }
+      }
+    }
+    void savePending()
+  }, [chatLoading, chatMessages, form, liveOutput, loading, output, restoreVersion, restoring, streaming, style])
 
   async function handleGenerate() {
     setLoading(true)
@@ -86,11 +147,6 @@ export default function EmailComposer() {
       setOutput(fullContent)
       setLiveOutput(fullContent)
       setStreaming(false)
-
-      // Save to Firestore
-      const state = { form, output: fullContent, chatMessages }
-      const title = `Email — ${form.purpose.slice(0, 40)}`
-      await saveSession(state, title)
 
     } catch (err) {
       setError('Failed to generate. Try again.')
@@ -140,11 +196,6 @@ Keep the SUBJECT: format on the first line. Plain text only.`
       const finalMessages = [...newMessages, { role: 'assistant', content: '✓ Email updated.' }]
       setChatMessages(finalMessages)
 
-      // Update saved session
-      const state = { form, output: fullContent, chatMessages: finalMessages }
-      const title = `Email — ${form.purpose.slice(0, 40)}`
-      await saveSession(state, title)
-
     } catch (err) {
       console.error(err)
     } finally {
@@ -156,7 +207,10 @@ Keep the SUBJECT: format on the first line. Plain text only.`
     reset()
     setChatMessages([])
     setChatInput('')
+    setStyle(defaultStyle)
     resetSession()
+    saveQueueRef.current.lastSignature = null
+    saveQueueRef.current.pending = null
   }
 
   return (
@@ -272,6 +326,22 @@ Keep the SUBJECT: format on the first line. Plain text only.`
               </div>
             </div>
 
+            {/* Preview style */}
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={() => setShowStylePicker((value) => !value)}
+                className="flex items-center justify-between text-xs text-zinc-500 uppercase tracking-wider font-medium hover:text-zinc-700 transition-colors"
+              >
+                <span>Preview style</span>
+                <span className="normal-case text-zinc-400">{style.palette.label} · {style.font.label}</span>
+              </button>
+              {showStylePicker && (
+                <div className="bg-zinc-50 rounded-xl p-4 border border-zinc-100">
+                  <CVStylePicker style={style} onChange={setStyle} />
+                </div>
+              )}
+            </div>
+
             {/* Context */}
             <div className="flex flex-col gap-2">
               <label className="text-xs text-zinc-500 uppercase tracking-wider font-medium">
@@ -370,6 +440,7 @@ Keep the SUBJECT: format on the first line. Plain text only.`
             streaming={streaming}
             recipientName={form.recipientName}
             senderName={form.senderName}
+            style={style}
           />
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
+import LZString from 'lz-string'
 import { useToolSession } from '../../hooks/useToolSession'
 import { useCoverLetterStore } from '../../store/coverLetterStore'
 import { useTool } from '../../hooks/useTool'
@@ -10,10 +11,19 @@ import CVStylePicker from './CVStylePicker'
 import { GenerateButton } from './ToolInput'
 import { buildCoverLetterPrompt } from '../../prompts/tools/coverLetterPrompt'
 import { getToolById } from '../../tools/registry'
-import { defaultStyle } from '../../tools/cvStyles'
+import { defaultStyle, fonts, palettes } from '../../tools/cvStyles'
 
 const tool = getToolById('cover-letter')
 const TONES = ['Professional', 'Confident', 'Conversational', 'Creative', 'Formal']
+
+function compressSessionText(value) {
+  return value?.length > 200 ? `__lz__${LZString.compressToBase64(value)}` : value
+}
+
+function restoreSessionText(value) {
+  if (typeof value !== 'string' || !value.startsWith('__lz__')) return value
+  return LZString.decompressFromBase64(value.slice(6)) || ''
+}
 
 // ── Inline letter preview ──────────────────────────────
 function LetterPreview({ content, header, style, forwardedRef }) {
@@ -174,10 +184,10 @@ function LetterPreview({ content, header, style, forwardedRef }) {
 // ── Main component ─────────────────────────────────────
 export default function CoverLetter() {
   const location = useLocation()
-  const { saveSession, loadSession } = useToolSession('cover-letter', 'Cover Letter', '✉️')
+  const { saveSession, loadSession, restoring, resetSession } = useToolSession('cover-letter', 'Cover Letter', '✉️')
 
   const {
-    form, updateForm,
+    form, updateForm, step, setStep,
     output, setOutput,
     liveOutput, setLiveOutput,
     reset,
@@ -186,28 +196,90 @@ export default function CoverLetter() {
   const [style, setStyle] = useState(defaultStyle)
   const [showStylePicker, setShowStylePicker] = useState(false)
   const letterRef = useRef(null)
+  const sessionId = location.state?.sessionId
+  const loadSessionRef = useRef(loadSession)
+  const saveSessionRef = useRef(saveSession)
+  loadSessionRef.current = loadSession
+  saveSessionRef.current = saveSession
+  const restorePendingRef = useRef(Boolean(sessionId))
+  const restoreSessionIdRef = useRef(sessionId)
+  const saveQueueRef = useRef({ saving: false, pending: null })
+  const [restoreVersion, setRestoreVersion] = useState(0)
 
   const chat = useCoverLetterChat((updated) => setLiveOutput(updated))
 
   // ── Session restore ───────────────────────────────
   useEffect(() => {
-    const sid = location.state?.sessionId
-    if (!sid) return
-    loadSession(sid).then((saved) => {
+    if (restoreSessionIdRef.current !== sessionId) {
+      restoreSessionIdRef.current = sessionId
+      restorePendingRef.current = Boolean(sessionId)
+    }
+    if (!sessionId) {
+      restorePendingRef.current = false
+      return
+    }
+
+    let active = true
+    loadSessionRef.current(sessionId).then((saved) => {
+      if (!active) return
       if (!saved) return
       if (saved.form) Object.entries(saved.form).forEach(([k, v]) => updateForm(k, v))
-      if (saved.output) {
-        setOutput(saved.output)
-        setLiveOutput(saved.output)
+      if (saved.formDocuments) {
+        Object.entries(saved.formDocuments).forEach(([k, v]) => updateForm(k, restoreSessionText(v)))
       }
+      setOutput(saved.output || '')
+      setLiveOutput(saved.liveOutput ?? saved.output ?? '')
+      if (saved.style) {
+        setStyle({
+          font: fonts.find((font) => font.id === saved.style.font?.id) || defaultStyle.font,
+          palette: palettes.find((palette) => palette.id === saved.style.palette?.id) || defaultStyle.palette,
+        })
+      }
+      if (saved.step !== undefined) setStep(saved.step)
+      restorePendingRef.current = false
+      setRestoreVersion((version) => version + 1)
+    }).catch((err) => {
+      console.error('Cover letter session restore error:', err)
     })
-  }, [location.state?.sessionId, loadSession, setLiveOutput, setOutput, updateForm])
+
+    return () => { active = false }
+  }, [sessionId, setLiveOutput, setOutput, setStep, updateForm])
 
   useEffect(() => {
-    if (!output) return
+    if (restorePendingRef.current || restoring || loading || streaming || (!output && !liveOutput)) return
+    const state = {
+      form,
+      formDocuments: { jobDescription: compressSessionText(form.jobDescription) },
+      style,
+      output,
+      liveOutput,
+      step,
+    }
     const title = `Cover Letter — ${form.company || form.role || 'Untitled'}`
-    saveSession({ form, output }, title)
-  }, [form, output, saveSession])
+    const signature = JSON.stringify(state)
+    const queue = saveQueueRef.current
+    if (queue.lastSignature === signature) return
+    queue.lastSignature = signature
+    queue.pending = { state, title }
+    if (queue.saving) return
+    queue.saving = true
+    const savePending = async () => {
+      try {
+        while (queue.pending) {
+          const pending = queue.pending
+          queue.pending = null
+          await saveSessionRef.current(pending.state, pending.title)
+        }
+      } finally {
+        queue.saving = false
+        if (queue.pending) {
+          queue.saving = true
+          void savePending()
+        }
+      }
+    }
+    void savePending()
+  }, [form, liveOutput, loading, output, restoreVersion, restoring, step, streaming, style])
 
   const CHAT_SUGGESTIONS = [
     'Make the opening more attention-grabbing',
@@ -233,17 +305,11 @@ export default function CoverLetter() {
   async function handleDownloadPDF() {
     if (!letterRef.current) return
     try {
-      const html2pdf = (await import('html2pdf.js')).default
-      await html2pdf()
-        .set({
-          margin: 0,
-          filename: `${form.fullName.replace(/\s+/g, '_') || 'Cover'}_Letter.pdf`,
-          image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, letterRendering: true },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        })
-        .from(letterRef.current)
-        .save()
+      const { exportElementToPdf } = await import('../../utils/exportPdf')
+      await exportElementToPdf(letterRef.current, {
+        margin: 0,
+        filename: `${(form.company || 'Cover_Letter').replace(/\s+/g, '_')}_Cover_Letter.pdf`,
+      })
     } catch (err) {
       console.error('PDF error:', err)
       alert('Failed to export. Try again.')
@@ -253,6 +319,10 @@ export default function CoverLetter() {
   function handleReset() {
     reset()
     chat.reset()
+    setStyle(defaultStyle)
+    resetSession()
+    saveQueueRef.current.lastSignature = null
+    saveQueueRef.current.pending = null
   }
 
   const currentLetter = liveOutput || output
@@ -267,6 +337,12 @@ export default function CoverLetter() {
 
   return (
     <ToolLayout tool={tool}>
+      {restoring && (
+        <div className="flex items-center gap-2 px-4 py-2 bg-violet-50 border-b border-violet-100 text-xs text-violet-600">
+          <div className="w-3 h-3 border-2 border-violet-500 border-t-transparent rounded-full animate-spin" />
+          Restoring your cover letter session...
+        </div>
+      )}
       <div className="flex h-full">
 
         {/* ── Left panel — form + chat ── */}

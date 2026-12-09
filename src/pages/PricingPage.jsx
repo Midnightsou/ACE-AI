@@ -27,7 +27,10 @@ function PlanCard({ plan, currentPlan, onSelect, loading }) {
 
       {/* Header */}
       <div>
-        <p className="text-lg font-bold text-zinc-900">{plan.name}</p>
+        <div className="flex items-baseline gap-2">
+          <p className="text-lg font-bold text-zinc-900">{plan.name}</p>
+          <span className="text-xs text-zinc-500">{plan.tierLabel}</span>
+        </div>
         <div className="flex items-baseline gap-1 mt-2">
           {plan.price === 0 ? (
             <span className="text-3xl font-bold text-zinc-900">Free</span>

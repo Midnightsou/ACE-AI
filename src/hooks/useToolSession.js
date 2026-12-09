@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import LZString from 'lz-string'
 import { useUserStore } from '../store/userStore'
+import { useConversationStore } from '../store/conversationStore'
 import { useToast } from '../components/ui/Toast'
 import {
   createFormToolSession,
   updateFormToolSession,
   loadFormToolSession,
+  loadConversations,
 } from '../services/memory'
 
 const LARGE_TEXT_FIELDS = ['output', 'essay', 'analysisOutput', 'liveCV', 'outline', 'liveOutput']
@@ -14,18 +16,16 @@ const DOC_FIELDS = ['cvText', 'jobDescription', 'fileContent', 'pdfText', 'extra
 function compress(state) {
   const result = { ...state }
 
-  // Compress large AI output fields
   LARGE_TEXT_FIELDS.forEach((field) => {
-    if (result[field] && result[field].length > 500) {
+    if (typeof result[field] === 'string' && result[field].length > 500) {
       result[field] = '__lz__' + LZString.compressToBase64(result[field])
     }
   })
 
-  // Strip document inputs — user can re-upload, no need to store
   if (result.form) {
     result.form = { ...result.form }
     DOC_FIELDS.forEach((f) => {
-      if (result.form[f] && result.form[f].length > 200) {
+      if (typeof result.form[f] === 'string' && result.form[f].length > 400) {
         result.form[f] = ''
       }
     })
@@ -53,38 +53,53 @@ function decompress(state) {
 
 export function useToolSession(toolId, toolName, icon) {
   const user = useUserStore((s) => s.user)
+  const setConversations = useConversationStore((s) => s.setConversations)
   const { toast } = useToast()
   const [sessionId, setSessionId] = useState(null)
+  const sessionIdRef = useRef(null)
+  const creatingRef = useRef(null)
   const [restoring, setRestoring] = useState(false)
 
-  async function saveSession(state, title) {
-    if (!user?.uid) return null
+  const saveSession = useCallback(async (state, title) => {
+    if (!user?.uid || user.uid.startsWith('local_dev')) return null
     try {
       const compressed = compress(state)
-      if (!sessionId) {
-        const newId = await createFormToolSession(user.uid, toolId, toolName, icon, title)
-        setSessionId(newId)
-        await updateFormToolSession(user.uid, newId, title, compressed)
-        toast.success('Session saved')
-        return newId
+      let activeId = sessionIdRef.current
+
+      if (!activeId) {
+        if (!creatingRef.current) {
+          creatingRef.current = createFormToolSession(user.uid, toolId, toolName, icon, title)
+            .then((newId) => {
+              sessionIdRef.current = newId
+              setSessionId(newId)
+              return newId
+            })
+            .finally(() => {
+              creatingRef.current = null
+            })
+        }
+        activeId = await creatingRef.current
       }
-      await updateFormToolSession(user.uid, sessionId, title, compressed)
-      toast.success('Session saved')
-      return sessionId
+
+      await updateFormToolSession(user.uid, activeId, title, compressed)
+      loadConversations(user.uid).then(setConversations).catch(() => {})
+      return activeId
     } catch (err) {
       console.error('saveSession error:', err)
-      toast.error('Failed to save session')
       return null
     }
-  }
+  }, [user?.uid, toolId, toolName, icon, setConversations])
 
-  async function loadSession(sid) {
+  const loadSession = useCallback(async (sid) => {
     if (!user?.uid || !sid) return null
     setRestoring(true)
     try {
       const raw = await loadFormToolSession(user.uid, sid)
       const state = decompress(raw)
-      if (state) setSessionId(sid)
+      if (state) {
+        sessionIdRef.current = sid
+        setSessionId(sid)
+      }
       return state
     } catch (err) {
       console.error('loadSession error:', err)
@@ -93,11 +108,13 @@ export function useToolSession(toolId, toolName, icon) {
     } finally {
       setRestoring(false)
     }
-  }
+  }, [user?.uid, toast])
 
-  function resetSession() {
+  const resetSession = useCallback(() => {
+    sessionIdRef.current = null
+    creatingRef.current = null
     setSessionId(null)
-  }
+  }, [])
 
   return { sessionId, restoring, saveSession, loadSession, resetSession }
 }

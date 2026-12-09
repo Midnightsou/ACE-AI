@@ -253,6 +253,19 @@ export async function getMessageCount(uid) {
 }
 
 export async function reserveMessageSlot(uid) {
+  const isLocalhost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  if (isLocalhost && uid?.startsWith('local_')) {
+    return {
+      allowed: true,
+      count: 0,
+      cooldownUntil: null,
+      planId: 'proPlus',
+      limit: Infinity,
+    }
+  }
+
   const userRef = doc(db, 'students', uid)
   const now = Date.now()
   const today = new Date(now).toDateString()

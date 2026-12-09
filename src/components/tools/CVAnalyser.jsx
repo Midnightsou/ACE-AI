@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
+import LZString from 'lz-string'
 import { useToolSession } from '../../hooks/useToolSession'
 import { useCVAnalyserStore } from '../../store/cvStore'
 import { useTool } from '../../hooks/useTool'
@@ -12,10 +13,21 @@ import { parseCV } from '../../utils/cvParser'
 import { getToolById } from '../../tools/registry'
 import { useCVChat } from '../../hooks/useCVChat'
 import CVChat from './CVChat'
-const tool = getToolById('cv-analyser')
-const STEPS = ['Your CV', 'Job Description', 'Style', 'Analyse']
+import { defaultStyle, fonts, palettes } from '../../tools/cvStyles'
 import { extractTextFromPDF } from '../../services/pdf'
 import { extractTextFromImage } from '../../services/ocr'
+
+const tool = getToolById('cv-analyser')
+const STEPS = ['Your CV', 'Job Description', 'Style', 'Analyse']
+
+function compressSessionText(value) {
+  return value?.length > 200 ? `__lz__${LZString.compressToBase64(value)}` : value
+}
+
+function restoreSessionText(value) {
+  if (typeof value !== 'string' || !value.startsWith('__lz__')) return value
+  return LZString.decompressFromBase64(value.slice(6)) || ''
+}
 
 
 
@@ -25,7 +37,7 @@ export default function CVAnalyser() {
 
   // ── Session hooks ────────────────────────────────
   const location = useLocation()
-  const { saveSession, loadSession } = useToolSession('cv-analyser', 'CV Analyser', '🔍')
+  const { saveSession, loadSession, restoring, resetSession } = useToolSession('cv-analyser', 'CV Analyser', '🔍')
 
   const {
     step, setStep,
@@ -44,33 +56,105 @@ export default function CVAnalyser() {
 
   const [downloading, setDownloading] = useState(false)
   const [fileLoading, setFileLoading] = useState(false)
+  const sessionId = location.state?.sessionId
+  const loadSessionRef = useRef(loadSession)
+  const saveSessionRef = useRef(saveSession)
+  loadSessionRef.current = loadSession
+  saveSessionRef.current = saveSession
+  const restorePendingRef = useRef(Boolean(sessionId))
+  const restoreSessionIdRef = useRef(sessionId)
+  const saveQueueRef = useRef({ saving: false, pending: null })
+  const [restoreVersion, setRestoreVersion] = useState(0)
 
   const cvChat = useCVChat((updatedCV) => setLiveCV(updatedCV))
 
   // ── Session restore ───────────────────────────────
   useEffect(() => {
-    const sid = location.state?.sessionId
-    if (!sid) return
-    loadSession(sid).then((saved) => {
+    if (restoreSessionIdRef.current !== sessionId) {
+      restoreSessionIdRef.current = sessionId
+      restorePendingRef.current = Boolean(sessionId)
+    }
+    if (!sessionId) {
+      restorePendingRef.current = false
+      return
+    }
+
+    let active = true
+    loadSessionRef.current(sessionId).then((saved) => {
+      if (!active) return
       if (!saved) return
       if (saved.form) {
         Object.entries(saved.form).forEach(([k, v]) => {
           if (v !== '[document_stripped]') updateForm(k, v)
         })
       }
-      if (saved.output) setOutput(saved.output)
-      if (saved.analysisOutput) setAnalysisOutput(saved.analysisOutput)
-      if (saved.mode) setMode(saved.mode)
+      if (saved.formDocuments) {
+        Object.entries(saved.formDocuments).forEach(([k, v]) => updateForm(k, restoreSessionText(v)))
+      }
+      setOutput(saved.output || '')
+      setAnalysisOutput(saved.analysisOutput || '')
+      setLiveCV(saved.liveCV ?? saved.output ?? '')
+      if (saved.style) {
+        setStyle({
+          font: fonts.find((font) => font.id === saved.style.font?.id) || defaultStyle.font,
+          palette: palettes.find((palette) => palette.id === saved.style.palette?.id) || defaultStyle.palette,
+        })
+      }
+      if (saved.mode !== undefined) setMode(saved.mode)
       if (saved.step !== undefined) setStep(saved.step)
+      if (saved.fileName !== undefined) setFileName(saved.fileName)
+      restorePendingRef.current = false
+      setRestoreVersion((version) => version + 1)
+    }).catch((err) => {
+      console.error('CV analyser session restore error:', err)
     })
-  }, [location.state?.sessionId, loadSession, setAnalysisOutput, setMode, setOutput, setStep, updateForm])
+
+    return () => { active = false }
+  }, [sessionId, setAnalysisOutput, setFileName, setLiveCV, setMode, setOutput, setStyle, setStep, updateForm])
 
   // ── Auto-save ─────────────────────────────────────
   useEffect(() => {
-    if (!output && !analysisOutput) return
+    if (restorePendingRef.current || restoring || rewriter.loading || analyser.loading || fileLoading ||
+      (!output && !analysisOutput && !liveCV)) return
+    const state = {
+      form,
+      formDocuments: {
+        cvText: compressSessionText(form.cvText),
+        jobDescription: compressSessionText(form.jobDescription),
+      },
+      style,
+      output,
+      liveCV,
+      analysisOutput,
+      mode,
+      step,
+      fileName,
+    }
     const title = `CV Analysis — ${form.targetRole || 'Untitled'}`
-    saveSession({ form, output, analysisOutput, mode, step }, title)
-  }, [output, analysisOutput, form, mode, saveSession, step])
+    const signature = JSON.stringify(state)
+    const queue = saveQueueRef.current
+    if (queue.lastSignature === signature) return
+    queue.lastSignature = signature
+    queue.pending = { state, title }
+    if (queue.saving) return
+    queue.saving = true
+    const savePending = async () => {
+      try {
+        while (queue.pending) {
+          const pending = queue.pending
+          queue.pending = null
+          await saveSessionRef.current(pending.state, pending.title)
+        }
+      } finally {
+        queue.saving = false
+        if (queue.pending) {
+          queue.saving = true
+          void savePending()
+        }
+      }
+    }
+    void savePending()
+  }, [analysisOutput, analyser.loading, fileLoading, fileName, form, liveCV, mode, output, restoreVersion, restoring, rewriter.loading, step, style])
 
   function canProceed() {
     if (step === 0) return form.cvText.trim().length > 20
@@ -154,17 +238,11 @@ export default function CVAnalyser() {
     if (!cvRef.current) return
     setDownloading(true)
     try {
-      const html2pdf = (await import('html2pdf.js')).default
-      await html2pdf()
-        .set({
-          margin: 0,
-          filename: `${form.targetRole.replace(/\s+/g, '_')}_CV_Optimized.pdf`,
-          image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, letterRendering: true },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        })
-        .from(cvRef.current)
-        .save()
+      const { exportElementToPdf } = await import('../../utils/exportPdf')
+      await exportElementToPdf(cvRef.current, {
+        margin: 0,
+        filename: `${(form.targetRole || 'Optimized').replace(/\s+/g, '_')}_CV_Optimized.pdf`,
+      })
     } catch (err) {
       console.error('PDF export error:', err)
       alert('Failed to export PDF. Try again.')
@@ -178,9 +256,13 @@ export default function CVAnalyser() {
     rewriter.reset()
     analyser.reset()
     cvChat.reset()
+    resetSession()
+    saveQueueRef.current.lastSignature = null
+    saveQueueRef.current.pending = null
   }
 
-  const parsedSections = rewriter.output ? parseCV(rewriter.output) : null
+  const currentCV = liveCV || output
+  const parsedSections = currentCV ? parseCV(currentCV) : null
   const headerInfo = {
     name: form.fullName || 'Your Name',
     role: form.targetRole || 'Professional',
@@ -190,11 +272,16 @@ export default function CVAnalyser() {
     linkedin: form.linkedin,
   }
 
-  const currentCV = liveCV || rewriter.output
-
   return (
     <ToolLayout tool={tool}>
       <div className="max-w-3xl mx-auto px-4 py-6 flex flex-col gap-6">
+
+        {restoring && (
+          <div className="flex items-center gap-2 px-4 py-2 bg-violet-50 border-b border-violet-100 text-xs text-violet-600">
+            <div className="w-3 h-3 border-2 border-violet-500 border-t-transparent rounded-full animate-spin" />
+            Restoring your CV session...
+          </div>
+        )}
 
         {/* Step indicator */}
         <div className="flex items-center gap-1">
@@ -431,7 +518,7 @@ export default function CVAnalyser() {
             )}
 
             {/* Show output as soon as it exists */}
-            {(output || analysisOutput) ? (
+            {(currentCV || analysisOutput) ? (
               <div className="flex flex-col gap-4">
                 {mode === 'analyse' && analysisOutput && (
                   <>
@@ -457,7 +544,7 @@ export default function CVAnalyser() {
                     </div>
                   </>
                 )}
-                {mode === 'rewrite' && output && (
+                {mode === 'rewrite' && currentCV && (
                   <div className="flex flex-col gap-4">
                     <div className="flex gap-3">
                       <button

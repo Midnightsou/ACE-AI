@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useToast } from '../../components/ui/Toast'
+import MonoIcon from '../ui/MonoIcon'
 import { defaultStyle } from '../../tools/cvStyles'
 
 function parseEmail(content) {
@@ -82,9 +83,7 @@ export default function EmailPreview({ content, streaming, recipientName, sender
       <div className="flex-1 overflow-y-auto bg-zinc-50 p-6">
         {!content ? (
           <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
-            <div className="w-14 h-14 bg-zinc-100 rounded-2xl flex items-center justify-center text-2xl">
-              📧
-            </div>
+            <div className="w-14 h-14 bg-zinc-100 text-zinc-500 rounded-2xl flex items-center justify-center"><MonoIcon name="mail" size={24} /></div>
             <p className="text-sm text-zinc-400">
               Your email will appear here
             </p>

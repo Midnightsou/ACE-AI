@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useDojo } from '../../../hooks/useDojo'
 import { buildMindMapPrompt } from '../../../prompts/tools/dojoPrompt'
 import { useToast } from '../../../components/ui/Toast'
+import MonoIcon from '../../ui/MonoIcon'
 
 /**
  * Advanced resilient parser handling flexible AI outputs
@@ -157,6 +158,7 @@ function MindMapViz({ data }) {
   
   const dragStartRef = useRef({ x: 0, y: 0 })
   const dragDistanceRef = useRef(0)
+  const pinchDistRef = useRef(null)
 
   // Auto-resize canvas
   useEffect(() => {
@@ -199,6 +201,42 @@ function MindMapViz({ data }) {
   }, [isDragging])
 
   const handleMouseUp = useCallback(() => setIsDragging(false), [])
+
+  const handleTouchStart = useCallback((e) => {
+    if (e.touches.length === 1) {
+      setIsDragging(true)
+      dragDistanceRef.current = 0
+      dragStartRef.current = { x: e.touches[0].clientX - transform.x, y: e.touches[0].clientY - transform.y }
+    } else if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX
+      const dy = e.touches[0].clientY - e.touches[1].clientY
+      pinchDistRef.current = Math.hypot(dx, dy)
+    }
+  }, [transform.x, transform.y])
+
+  const handleTouchMove = useCallback((e) => {
+    if (e.touches.length === 1 && isDragging) {
+      const nx = e.touches[0].clientX - dragStartRef.current.x
+      const ny = e.touches[0].clientY - dragStartRef.current.y
+      dragDistanceRef.current += 4
+      setTransform((t) => ({ ...t, x: nx, y: ny }))
+    } else if (e.touches.length === 2 && pinchDistRef.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX
+      const dy = e.touches[0].clientY - e.touches[1].clientY
+      const dist = Math.hypot(dx, dy)
+      const ratio = dist / pinchDistRef.current
+      pinchDistRef.current = dist
+      setTransform((t) => ({
+        ...t,
+        scale: Math.min(Math.max(0.4, t.scale * ratio), 2.5),
+      }))
+    }
+  }, [isDragging])
+
+  const handleTouchEnd = useCallback(() => {
+    setIsDragging(false)
+    pinchDistRef.current = null
+  }, [])
 
   if (!data || !data.branches || data.branches.length === 0) return null
 
@@ -311,6 +349,9 @@ function MindMapViz({ data }) {
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
       className={`relative w-full h-full overflow-hidden bg-[#020617] select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
     >
       {/* Pop-up Node Card Modal */}
@@ -453,7 +494,7 @@ export default function DojoMindMap() {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-3 text-center px-6 py-12 bg-[#020617]">
         <div className="w-16 h-16 bg-blue-950/80 text-blue-200 rounded-3xl flex items-center justify-center text-3xl shadow-inner mb-2 border border-blue-800">
-          🗺
+          <MonoIcon name="mindmap" size={20} />
         </div>
         <p className="text-base font-bold text-slate-100">Add sources first</p>
         <p className="text-xs sm:text-sm text-slate-400 max-w-xs leading-relaxed">
@@ -469,7 +510,7 @@ export default function DojoMindMap() {
       <div className="px-4 sm:px-6 py-4 bg-slate-950/90 border-b border-blue-900/60 flex items-center justify-between flex-shrink-0 backdrop-blur-sm">
         <div>
           <h2 className="text-sm sm:text-base font-bold text-slate-100 flex items-center gap-2">
-            <span>🗺</span> Mind Map
+            <span><MonoIcon name="mindmap" size={20} /></span> Mind Map
           </h2>
           <p className="text-[11px] sm:text-xs font-medium text-blue-300 mt-0.5">Click any node to view full details</p>
         </div>
@@ -499,7 +540,7 @@ export default function DojoMindMap() {
         {!content && !isGenerating && (
           <div className="flex flex-col items-center justify-center my-auto gap-5 text-center max-w-sm mx-auto p-6">
             <div className="w-16 h-16 bg-blue-950/80 text-blue-200 rounded-3xl flex items-center justify-center text-3xl shadow-md border border-blue-800">
-              🗺
+              <MonoIcon name="mindmap" size={20} />
             </div>
             <div>
               <p className="text-base font-bold text-slate-100">Visualize concept relationships</p>
@@ -511,7 +552,7 @@ export default function DojoMindMap() {
               onClick={() => generateContent('mindmap', buildMindMapPrompt)}
               className="w-full sm:w-auto min-h-[48px] px-8 py-3.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-sm font-bold rounded-2xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
             >
-              <span>✨</span> Generate mind map
+              <MonoIcon name="sparkles" size={15} /> Generate mind map
             </button>
           </div>
         )}
@@ -531,7 +572,7 @@ export default function DojoMindMap() {
         {content && !parsed && !isGenerating && (
           <div className="flex flex-col items-center justify-center my-auto gap-4 text-center max-w-sm mx-auto p-6">
             <div className="w-16 h-16 bg-blue-950/80 text-blue-200 rounded-3xl flex items-center justify-center text-3xl shadow-md border border-blue-800">
-              ⚠️
+              <MonoIcon name="quiz" size={24} />
             </div>
             <div>
               <p className="text-base font-bold text-slate-100">Couldn't render diagram</p>

@@ -1,19 +1,32 @@
 import { complete, MODELS } from './deepseekClient'
 
+const SPEAKER_META = {
+  ALEX: { displayName: "Alex", gender: "female", slot: "host1" },
+  SAM: { displayName: "Sam", gender: "male", slot: "host2" },
+  MICHAEL: { displayName: "Michael", gender: "male", slot: "host1" },
+  SARAH: { displayName: "Sarah", gender: "female", slot: "host2" },
+  FEMI: { displayName: "Femi", gender: "male", slot: "host1" },
+  TEMITOPE: { displayName: "Temitope", gender: "female", slot: "host2" },
+  GARUBA: { displayName: "Garuba", gender: "male", slot: "host1" },
+  AMINA: { displayName: "Amina", gender: "female", slot: "host2" },
+}
+
 export function parsePodcastScript(script) {
-  const lines = script.split('\n').filter((l) => l.trim())
+  const lines = String(script || "").split("\n").filter((l) => l.trim())
   const segments = []
 
   for (const line of lines) {
-    if (line.startsWith('ALEX:')) {
+    const match = line.match(/^\**([A-Z]+)\**:\s*(.+)$/i)
+    if (!match) continue
+    const key = match[1].toUpperCase()
+    const meta = SPEAKER_META[key]
+    if (meta) {
       segments.push({
-        speaker: 'ALEX',
-        text: line.replace('ALEX:', '').trim(),
-      })
-    } else if (line.startsWith('SAM:')) {
-      segments.push({
-        speaker: 'SAM',
-        text: line.replace('SAM:', '').trim(),
+        speaker: key,
+        displayName: meta.displayName,
+        gender: meta.gender,
+        slot: meta.slot,
+        text: match[2].replace(/^\*+|\*+$/g, "").trim(),
       })
     }
   }

@@ -6,14 +6,39 @@ import { streamCompletion, MODELS } from '../services/deepseekClient'
 import { buildSystemPrompt } from '../prompts/systemPrompt'
 import { reserveMessageSlot, createConversation, saveMessage } from '../services/memory'
 import {
-  createRecognizer, takeSpeakable, loadVoices,
+  createRecognizer, loadVoices,
   loadVoiceSettings, saveVoiceSettings, defaultSttLang, sttSupported,
 } from '../services/voice'
 import { createAceSpeaker } from '../utils/aceVoice'
 
-const VOICE_RULES = `
+function sttToProfileLang(sttLang = 'en-NG') {
+  const code = String(sttLang || '').toLowerCase()
+  if (code.startsWith('yo')) return 'yoruba'
+  if (code.startsWith('ha')) return 'hausa'
+  if (code.startsWith('pcm')) return 'pidgin'
+  return 'english'
+}
 
-ACE LIVE MODE: You are speaking aloud. Reply in 1 to 3 short, natural spoken sentences unless the user asks for detail. No lists, no markdown, no symbols, no URLs. If the user speaks Pidgin, Yoruba or Hausa, answer in the same language.`
+function sttToShortLang(sttLang = 'en-NG') {
+  const code = String(sttLang || '').toLowerCase()
+  if (code.startsWith('yo')) return 'yo'
+  if (code.startsWith('ha')) return 'ha'
+  if (code.startsWith('ig')) return 'ig'
+  return 'en'
+}
+
+function buildVoiceRules(activeProfileLang) {
+  const strictLang = {
+    yoruba: 'CRITICAL LANGUAGE LOCK: Reply strictly in Yoruba only. NEVER mix in Hausa or Igbo words.',
+    hausa: 'CRITICAL LANGUAGE LOCK: Reply strictly in Hausa only. NEVER mix in Yoruba or Igbo words.',
+    pidgin: 'CRITICAL LANGUAGE LOCK: Reply in natural Nigerian Pidgin English.',
+    english: 'CRITICAL LANGUAGE LOCK: Reply in clear, natural English unless the user asks for another language.',
+  }[activeProfileLang] || ''
+
+  return `
+
+ACE LIVE MODE: You are speaking aloud to a student/learner. Reply in 1 to 2 crisp, natural spoken sentences (under 240 characters) unless asked for detail. No lists, no markdown, no symbols, no URLs. ${strictLang}`
+}
 
 export function useVoiceCall() {
   const user = useUserStore((s) => s.user)
@@ -42,6 +67,7 @@ export function useVoiceCall() {
   const suppressRestartRef = useRef(false)
   const fallbackNoticeShownRef = useRef(false)
   const useRecorderFallbackRef = useRef(false)
+  const committedReplyRef = useRef('')
 
   const stopRecorder = useCallback(() => {
     if (vadFrameRef.current) {
@@ -49,7 +75,7 @@ export function useVoiceCall() {
       vadFrameRef.current = null
     }
     if (mediaRecRef.current && mediaRecRef.current.state !== 'inactive') {
-      try { mediaRecRef.current.stop() } catch { /* recorder may already be stopped */ }
+      try { mediaRecRef.current.stop() } catch { /* already stopped */ }
     }
     mediaRecRef.current = null
     if (mediaStreamRef.current) {
@@ -67,7 +93,7 @@ export function useVoiceCall() {
     listenRestartTimerRef.current = null
   }, [])
 
-  const scheduleListen = useCallback((delay = 450) => {
+  const scheduleListen = useCallback((delay = 400) => {
     window.clearTimeout(listenRestartTimerRef.current)
     listenRestartTimerRef.current = window.setTimeout(() => {
       listenRestartTimerRef.current = null
@@ -82,9 +108,20 @@ export function useVoiceCall() {
   useEffect(() => {
     speakerRef.current = createAceSpeaker({
       getSettings: () => settingsRef.current,
-      getLanguage: () => settingsRef.current.sttLang
-        || defaultSttLang(useUserStore.getState().user?.profile?.language),
+      getLanguage: () => {
+        const currentStt = settingsRef.current.sttLang
+          || defaultSttLang(useUserStore.getState().user?.profile?.language)
+        return sttToShortLang(currentStt)
+      },
       onStart: () => setStatus('speaking'),
+      onProgressText: (revealedChunk, fullChunk) => {
+        const prefix = committedReplyRef.current
+        const combined = prefix ? `${prefix} ${revealedChunk}` : revealedChunk
+        setReply(combined)
+        if (revealedChunk === fullChunk) {
+          committedReplyRef.current = combined
+        }
+      },
       onFallbackNotice: (message) => {
         if (fallbackNoticeShownRef.current) return
         fallbackNoticeShownRef.current = true
@@ -102,6 +139,11 @@ export function useVoiceCall() {
     settingsRef.current = merged
     setSettingsState(merged)
     saveVoiceSettings(merged)
+    if (patch.sttLang) {
+      committedReplyRef.current = ''
+      setReply('')
+      setTranscript('')
+    }
   }
 
   const persist = useCallback(async (userText, aiText) => {
@@ -124,9 +166,11 @@ export function useVoiceCall() {
   const handleUserText = useCallback(async (text) => {
     const clean = (text || '').trim()
     if (!clean) {
-      if (activeRef.current) scheduleListen(400)
+      if (activeRef.current) scheduleListen(350)
       return
     }
+    speakerRef.current?.stop()
+    committedReplyRef.current = ''
     setStatus('thinking')
     setInterim('')
     setTranscript(clean)
@@ -134,6 +178,10 @@ export function useVoiceCall() {
     setError('')
     const uid = user?.uid
     const speaker = speakerRef.current
+
+    const activeStt = settingsRef.current.sttLang || defaultSttLang(user?.profile?.language)
+    const activeProfileLang = sttToProfileLang(activeStt)
+    const activeShortLang = sttToShortLang(activeStt)
 
     try {
       if (uid) {
@@ -146,31 +194,42 @@ export function useVoiceCall() {
       }
 
       const chat = useChatStore.getState()
-      const history = chat.messages.slice(-8).map((m) => ({ role: m.role, content: m.content }))
+      const history = chat.messages.slice(-6).map((m) => ({ role: m.role, content: m.content }))
       abortRef.current = new AbortController()
       streamDoneRef.current = false
+
+      const effectiveProfile = { ...(user?.profile || {}), language: activeProfileLang }
+      let firstSentenceQueued = false
       let spokenLen = 0
 
+      // Pre-fetch Sentence 1 immediately as soon as the first sentence boundary arrives,
+      // then batch the remainder into at most 1 more TTS request so latency is ultra-low and rate-limit safe.
       const full = await streamCompletion({
         model: MODELS.chat,
         messages: [
-          { role: 'system', content: buildSystemPrompt(user?.profile, chat.messages) + VOICE_RULES },
+          { role: 'system', content: buildSystemPrompt(effectiveProfile, chat.messages) + buildVoiceRules(activeProfileLang) },
           ...history,
           { role: 'user', content: clean },
         ],
-        temperature: 0.6,
-        maxTokens: 400,
+        temperature: 0.5,
+        maxTokens: 200,
         signal: abortRef.current.signal,
-        onChunk: (content) => {
-          setReply(content)
-          const { sentences, consumed } = takeSpeakable(content.slice(spokenLen))
-          sentences.forEach((sentence) => speaker.speak(sentence))
-          spokenLen += consumed
+        onChunk: (partial) => {
+          if (firstSentenceQueued) return
+          const match = partial.match(/^(.{18,180}?[.!?])(?:\s|$)/)
+          if (match) {
+            firstSentenceQueued = true
+            const firstSentence = match[1].trim()
+            spokenLen = match[0].length
+            speaker.speak(firstSentence, { language: activeShortLang, displayText: firstSentence })
+          }
         },
       })
 
-      const rest = full.slice(spokenLen)
-      if (rest.trim()) speaker.speak(rest)
+      const rest = full.slice(spokenLen).trim()
+      if (rest) {
+        speaker.speak(rest, { language: activeShortLang, displayText: rest })
+      }
 
       chat.addMessage({ role: 'user', content: clean })
       chat.addMessage({ role: 'assistant', content: full })
@@ -243,8 +302,10 @@ export function useVoiceCall() {
         setStatus('thinking')
         setInterim('Transcribing…')
         try {
+          const activeStt = settingsRef.current.sttLang || defaultSttLang(user?.profile?.language)
           const form = new FormData()
           form.append('audio', blob, 'speech.webm')
+          form.append('language', sttToShortLang(activeStt))
           const response = await fetch('/api/stt', { method: 'POST', body: form })
 
           if (response.status === 404) {
@@ -304,7 +365,7 @@ export function useVoiceCall() {
           }
         } else if (spokeEnough) {
           if (!silenceStart) silenceStart = Date.now()
-          if (Date.now() - silenceStart > 1400) {
+          if (Date.now() - silenceStart > 1200) {
             recorder.stop()
             return
           }
@@ -327,7 +388,7 @@ export function useVoiceCall() {
           : 'Could not access microphone. Use text instead.'
       )
     }
-  }, [handleUserText, scheduleListen, stopRecorder])
+  }, [handleUserText, scheduleListen, stopRecorder, user?.profile?.language])
 
   const listen = useCallback(() => {
     if (!activeRef.current) return
@@ -360,7 +421,7 @@ export function useVoiceCall() {
         } else if (code === 'network' || code === 'language-not-supported') {
           useRecorderFallbackRef.current = true
           suppressRestartRef.current = true
-          try { rec.abort() } catch { /* recognition may already be stopped */ }
+          try { rec.abort() } catch { /* already stopped */ }
           setNotice('Browser speech is unavailable. Mic recording is using Whisper instead.')
           listenWithRecorder()
         }
@@ -393,6 +454,7 @@ export function useVoiceCall() {
     clearRecognitionTimers()
     suppressRestartRef.current = false
     fallbackNoticeShownRef.current = false
+    committedReplyRef.current = ''
     setNotice('')
     setError('')
     activeRef.current = true
@@ -431,8 +493,10 @@ export function useVoiceCall() {
 
   const previewVoice = useCallback((text) => {
     speakerRef.current?.stop()
-    speakerRef.current?.speak(text)
-  }, [])
+    committedReplyRef.current = ''
+    const activeStt = settingsRef.current.sttLang || defaultSttLang(user?.profile?.language)
+    speakerRef.current?.speak(text, { language: sttToShortLang(activeStt), displayText: text })
+  }, [user?.profile?.language])
 
   useEffect(() => end, [end])
 

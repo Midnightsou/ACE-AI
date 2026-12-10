@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { useEmailStore } from '../../store/emailStore'
 import { useToolSession } from '../../hooks/useToolSession'
 import ToolLayout from './ToolLayout'
+import MonoIcon from '../ui/MonoIcon'
 import EmailPreview from './EmailPreview'
 import ChatInputActions from '../chat/ChatInputActions'
 import {
@@ -360,7 +361,7 @@ Keep the SUBJECT: format on the first line. Plain text only.`
               {loading ? (
                 <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Writing...</>
               ) : (
-                <>✨ {currentEmail ? 'Regenerate' : 'Write email'}</>
+                <span className="inline-flex items-center gap-1.5"><MonoIcon name="sparkles" size={14} /> {currentEmail ? 'Regenerate' : 'Write email'}</span>
               )}
             </button>
 

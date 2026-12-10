@@ -20,6 +20,11 @@ export default function DojoChat() {
   const inputRef = useRef(null)
   useAutoResize(inputRef, input)
 
+  const isTouch =
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(pointer: coarse)').matches
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, streamingContent])
@@ -32,7 +37,7 @@ export default function DojoChat() {
   }
 
   function handleKeyDown(e) {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !isTouch && !e.shiftKey) {
       e.preventDefault()
       handleSend()
     }
@@ -40,28 +45,26 @@ export default function DojoChat() {
 
   return (
     <div className="flex flex-col h-full">
-
-      {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-4">
         {readySources.length === 0 && (
-          <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-            Add files, paste text, or URLs on the left to start chatting with Ace.
+          <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            Tap <strong>Sources</strong> above (or on the left) to upload PDFs, paste text, or add links.
           </div>
         )}
 
         {messages.length === 0 && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 max-w-2xl mx-auto">
             <div className="bg-violet-50 border border-violet-100 rounded-2xl p-4">
               <div className="flex items-center gap-2 mb-2">
                 <div className="w-6 h-6 bg-violet-600 rounded-lg flex items-center justify-center flex-shrink-0">
                   <span className="text-white text-xs font-bold">A</span>
                 </div>
-                <p className="text-xs font-semibold text-violet-700">Ace Dojo</p>
+                <p className="text-xs font-semibold text-violet-700">Ace Omnis</p>
               </div>
-              <p className="text-sm text-violet-800 leading-relaxed">
+              <p className="text-sm text-violet-900 leading-relaxed">
                 {readySources.length > 0
-                  ? `I've read all ${readySources.length} source${readySources.length !== 1 ? 's' : ''} you uploaded. Ask me anything about them — I'll answer strictly from your content and tell you which source each answer comes from.`
-                  : 'Start by adding sources, then ask Ace anything about them.'}
+                  ? `I've read all ${readySources.length} source${readySources.length !== 1 ? 's' : ''} you uploaded. Ask me anything about them — I'll answer strictly from your content and cite which source each answer comes from.`
+                  : 'Start by adding sources (supports large 20+ MB course PDFs, DOCX, TXT, URLs, and web search), then ask Ace anything.'}
               </p>
             </div>
 
@@ -94,7 +97,7 @@ export default function DojoChat() {
               </div>
             )}
             <div
-              className={`max-w-[80%] px-4 py-3 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap
+              className={`max-w-[85%] sm:max-w-[80%] px-4 py-3 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap
                 ${msg.role === 'user'
                   ? 'bg-violet-600 text-white rounded-tr-sm'
                   : 'bg-white border border-zinc-100 shadow-sm text-zinc-800 rounded-tl-sm'
@@ -110,7 +113,7 @@ export default function DojoChat() {
             <div className="w-7 h-7 bg-violet-600 rounded-full flex items-center justify-center text-white text-xs font-bold mr-2 flex-shrink-0 mt-1">
               A
             </div>
-            <div className="max-w-[80%] px-4 py-3 rounded-2xl rounded-tl-sm text-sm leading-relaxed bg-white border border-zinc-100 shadow-sm text-zinc-800 whitespace-pre-wrap">
+            <div className="max-w-[85%] sm:max-w-[80%] px-4 py-3 rounded-2xl rounded-tl-sm text-sm leading-relaxed bg-white border border-zinc-100 shadow-sm text-zinc-800 whitespace-pre-wrap">
               {streamingContent}
               <span className="inline-block w-1.5 h-4 bg-violet-500 ml-0.5 animate-pulse rounded-sm align-middle" />
             </div>
@@ -133,9 +136,8 @@ export default function DojoChat() {
         <div ref={bottomRef} />
       </div>
 
-      {/* Input */}
-      <div className="flex-shrink-0 px-4 py-4 border-t border-zinc-100 bg-white">
-        <div className="flex items-end gap-2 bg-zinc-50 border border-zinc-200 rounded-2xl px-4 py-3 focus-within:border-violet-400 transition-colors">
+      <div className="flex-shrink-0 px-3 sm:px-4 py-3 sm:py-4 border-t border-zinc-100 bg-white">
+        <div className="flex items-end gap-2 bg-zinc-50 border border-zinc-200 rounded-2xl px-3 sm:px-4 py-2.5 focus-within:border-violet-400 transition-colors">
           <textarea
             ref={inputRef}
             value={input}
@@ -144,7 +146,7 @@ export default function DojoChat() {
             placeholder="Ask anything about your sources..."
             disabled={loading}
             rows={1}
-            className="flex-1 bg-transparent text-sm text-zinc-800 placeholder:text-zinc-400 outline-none resize-none max-h-32 py-1 disabled:opacity-50"
+            className="flex-1 bg-transparent text-base md:text-sm text-zinc-800 placeholder:text-zinc-400 outline-none resize-none max-h-32 py-1 disabled:opacity-50"
             style={{ scrollbarWidth: 'none' }}
           />
           <ChatInputActions
@@ -159,14 +161,14 @@ export default function DojoChat() {
             className="w-8 h-8 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-xl flex items-center justify-center transition-colors flex-shrink-0"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round">
-              <path d="M22 2L11 13"/>
-              <path d="M22 2L15 22 11 13 2 9l20-7z"/>
+              <path d="M22 2L11 13" />
+              <path d="M22 2L15 22 11 13 2 9l20-7z" />
             </svg>
           </button>
         </div>
         <p className="text-center text-xs text-zinc-400 mt-2">
           {readySources.length > 0
-            ? 'Ace answers only from your uploaded sources'
+            ? 'Ace answers strictly from your uploaded sources'
             : 'Add sources to start chatting'}
         </p>
       </div>

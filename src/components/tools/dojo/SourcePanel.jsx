@@ -8,6 +8,7 @@ import {
 } from '../../../services/sourceExtractor'
 import { searchWeb } from '../../../services/webSearch'
 import SourceCard from './SourceCard'
+import MonoIcon from '../../ui/MonoIcon'
 
 export default function SourcePanel() {
   const { sources, addSource, removeSource, clearSources } = useDojoStore()
@@ -41,7 +42,9 @@ export default function SourcePanel() {
       addSource(source)
 
       try {
-        const { text, type } = await extractFromFile(file)
+        const { text, type } = await extractFromFile(file, (statusText) => {
+          useDojoStore.getState().updateSource(id, { statusText })
+        })
         const preview = text.slice(0, 200).trim()
         const wordCount = text.trim().split(/\s+/).length
 
@@ -49,6 +52,7 @@ export default function SourcePanel() {
         store.getState().updateSource(id, {
           type,
           loading: false,
+          statusText: '',
           content: truncateText(text),
           fullContent: text,
           preview,
@@ -213,7 +217,7 @@ export default function SourcePanel() {
         {sources.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full gap-3 text-center py-8">
             <div className="w-12 h-12 bg-zinc-100 rounded-2xl flex items-center justify-center text-2xl">
-              📚
+              <MonoIcon name="file" size={22} className="text-zinc-500" />
             </div>
             <div>
               <p className="text-sm font-medium text-zinc-600">No sources yet</p>
@@ -316,7 +320,7 @@ export default function SourcePanel() {
                 {searchingWeb ? (
                   <><div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" /> Searching...</>
                 ) : (
-                  <><span>🔍</span> Search</>
+                  <><MonoIcon name="search" size={13} /> Search</>
                 )}
               </button>
               <button
@@ -359,21 +363,21 @@ export default function SourcePanel() {
             className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2.5 border rounded-xl text-xs transition-colors
               ${showURL ? 'border-violet-400 bg-violet-50 text-violet-700' : 'border-zinc-200 text-zinc-600 hover:border-violet-300'}`}
           >
-            <span>🔗</span> URL
+            <MonoIcon name="globe" size={13} /> URL
           </button>
           <button
             onClick={() => { setShowWebSearch((v) => !v); setShowURL(false); setShowPaste(false) }}
             className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2.5 border rounded-xl text-xs transition-colors
               ${showWebSearch ? 'border-violet-400 bg-violet-50 text-violet-700' : 'border-zinc-200 text-zinc-600 hover:border-violet-300'}`}
           >
-            <span>🔍</span> Search
+            <MonoIcon name="search" size={13} /> Search
           </button>
           <button
             onClick={() => { setShowPaste((v) => !v); setShowURL(false); setShowWebSearch(false) }}
             className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2.5 border rounded-xl text-xs transition-colors
               ${showPaste ? 'border-violet-400 bg-violet-50 text-violet-700' : 'border-zinc-200 text-zinc-600 hover:border-violet-300'}`}
           >
-            <span>📋</span> Paste
+            <MonoIcon name="file" size={13} /> Paste
           </button>
         </div>
       </div>

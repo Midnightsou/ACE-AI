@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { useToolSession } from '../../hooks/useToolSession'
 import ToolLayout from './ToolLayout'
 import CVStylePicker from './CVStylePicker'
+import MonoIcon from '../ui/MonoIcon'
 import { defaultStyle, fonts, palettes } from '../../tools/cvStyles'
 import { buildOutlinePrompt, buildSectionPrompt } from '../../prompts/tools/essayPrompt'
 import { getToolById } from '../../tools/registry'
@@ -451,7 +452,7 @@ export default function EssayWriter() {
                         }`}
                     >
                       <p className={`text-2xl font-bold ${form.wordCount === value ? 'text-violet-700' : 'text-zinc-800'}`}>
-                        {label}{premiumOnly ? ' 💳' : ''}
+                        <span className="inline-flex items-center justify-center gap-1.5">{label}{premiumOnly && <MonoIcon name="lock" size={13} className="text-violet-500" />}</span>
                       </p>
                       <p className="text-xs text-zinc-400 mt-1">words</p>
                     </button>
@@ -692,7 +693,7 @@ export default function EssayWriter() {
                         Generating outline...
                       </>
                     ) : (
-                      <>✨ Generate essay</>
+                      <span className="inline-flex items-center gap-1.5"><MonoIcon name="sparkles" size={14} /> Generate essay</span>
                     )}
                   </button>
                 )}
@@ -725,7 +726,7 @@ export default function EssayWriter() {
                     Writing...
                   </>
                 ) : (
-                  <>✨ Write full essay</>
+                  <span className="inline-flex items-center gap-1.5"><MonoIcon name="sparkles" size={14} /> Write full essay</span>
                 )}
               </button>
 
@@ -953,7 +954,7 @@ export default function EssayWriter() {
               {/* Empty state */}
               {stage === 'input' && (
                 <div className="flex flex-col items-center justify-center h-64 gap-4 text-center">
-                  <div className="w-16 h-16 bg-violet-100 rounded-2xl flex items-center justify-center text-2xl">📝</div>
+                  <div className="w-16 h-16 bg-violet-100 text-violet-600 rounded-2xl flex items-center justify-center"><MonoIcon name="edit" size={26} /></div>
                   <div>
                     <p className="font-semibold text-zinc-700">Your essay will appear here</p>
                     <p className="text-sm text-zinc-400 mt-1">Complete the steps on the left to generate your essay</p>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useUserStore } from '../store/userStore'
@@ -136,6 +136,54 @@ export default function ProfilePage() {
   const initials = name
     ? name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
     : user?.email?.[0]?.toUpperCase() || 'U'
+  const [nowTick, setNowTick] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  const activePlan = getUserPlan(user?.profile)
+  const dailyLimit = activePlan.limits.dailyMessages
+  const isUnlimited = dailyLimit === Infinity
+  const isTodayReset = user?.profile?.lastMessageReset === new Date().toDateString()
+  const usedMessages = isTodayReset ? Number(user?.profile?.dailyMessageCount || 0) : 0
+  const remainingMessages = isUnlimited ? Infinity : Math.max(0, dailyLimit - usedMessages)
+  const usagePercent = isUnlimited ? 100 : Math.min(100, Math.round((usedMessages / dailyLimit) * 100))
+
+  function formatQuotaReset() {
+    const FIVE_HOURS_MS = 5 * 60 * 60 * 1000
+    const rawCooldown = user?.profile?.messageCooldownUntil
+    const rawWindow = user?.profile?.messageWindowStart
+    const cooldownUntil = typeof rawCooldown === 'number' ? rawCooldown : Date.parse(rawCooldown || '') || 0
+    const windowStart = typeof rawWindow === 'number' ? rawWindow : Date.parse(rawWindow || '') || 0
+    let targetMs = 0
+
+    if (cooldownUntil > nowTick) {
+      targetMs = cooldownUntil
+    } else if (windowStart > 0 && windowStart + FIVE_HOURS_MS > nowTick) {
+      targetMs = windowStart + FIVE_HOURS_MS
+    } else if (activePlan.id === "free" && usedMessages > 0) {
+      const storageKey = `ace_5h_window_${user?.uid || "guest"}`
+      let storedEnd = Number(localStorage.getItem(storageKey) || 0)
+      if (!storedEnd || storedEnd <= nowTick) {
+        storedEnd = nowTick + FIVE_HOURS_MS
+        localStorage.setItem(storageKey, String(storedEnd))
+      }
+      targetMs = storedEnd
+    } else {
+      const tomorrow = new Date(nowTick)
+      tomorrow.setHours(24, 0, 0, 0)
+      targetMs = tomorrow.getTime()
+    }
+
+    const diffMs = Math.max(0, targetMs - nowTick)
+    const totalSec = Math.floor(diffMs / 1000)
+    const hrs = String(Math.floor(totalSec / 3600)).padStart(2, "0")
+    const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0")
+    const secs = String(totalSec % 60).padStart(2, "0")
+    return `${hrs}:${mins}:${secs}`
+  }
+
 
   return (
     <div className="flex" style={{ height: '100dvh' }}>
@@ -374,6 +422,73 @@ export default function ProfilePage() {
                     )}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Usage Quota Bar */}
+            <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-zinc-50 flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-zinc-800">Message Usage</p>
+                  <p className="text-xs text-zinc-400 mt-0.5">{activePlan.name} ({activePlan.tierLabel}) allowance</p>
+                </div>
+                <span className="text-xs font-mono font-semibold tabular-nums text-violet-600 bg-violet-50 px-2.5 py-1 rounded-full">
+                  {isUnlimited ? "No reset needed" : `Resets in ${formatQuotaReset()}`}
+                </span>
+              </div>
+
+              <div className="p-5 flex flex-col gap-3">
+                <div className="flex items-baseline justify-between">
+                  <p className="text-lg font-bold text-zinc-800">
+                    {isUnlimited ? (
+                      "Unlimited messages"
+                    ) : (
+                      <>
+                        {usedMessages} <span className="text-sm font-medium text-zinc-400">/ {dailyLimit} messages</span>
+                      </>
+                    )}
+                  </p>
+                  {!isUnlimited && (
+                    <span className="text-xs font-semibold text-violet-600">
+                      {remainingMessages} left
+                    </span>
+                  )}
+                </div>
+
+                {/* Progress Bar */}
+                <div className="w-full h-2.5 bg-zinc-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      isUnlimited
+                        ? "bg-amber-500"
+                        : usagePercent >= 100
+                          ? "bg-red-500"
+                          : usagePercent >= 75
+                            ? "bg-amber-500"
+                            : "bg-violet-600"
+                    }`}
+                    style={{ width: `${usagePercent}%` }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span>
+                    {activePlan.id === "free"
+                      ? "20 messages per 5-hour window"
+                      : activePlan.id === "pro"
+                        ? "200 messages per day"
+                        : "Unlimited messages & priority speed"}
+                  </span>
+                  {activePlan.id === "free" && (
+                    <button
+                      type="button"
+                      onClick={() => navigate("/pricing")}
+                      className="text-violet-600 font-semibold hover:underline"
+                    >
+                      Upgrade
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 

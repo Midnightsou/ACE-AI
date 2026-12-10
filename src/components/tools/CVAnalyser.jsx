@@ -5,6 +5,7 @@ import { useToolSession } from '../../hooks/useToolSession'
 import { useCVAnalyserStore } from '../../store/cvStore'
 import { useTool } from '../../hooks/useTool'
 import ToolLayout from './ToolLayout'
+import MonoIcon from '../ui/MonoIcon'
 import CVRenderer from './CVRenderer'
 import CVStylePicker from './CVStylePicker'
 import { ToolField, ToolTextarea, GenerateButton } from './ToolInput'
@@ -487,7 +488,7 @@ export default function CVAnalyser() {
                     disabled={analyser.loading}
                     className="w-full py-4 bg-white border-2 border-violet-200 hover:border-violet-500 text-violet-700 text-sm font-medium rounded-xl transition-colors flex items-center justify-center gap-3"
                   >
-                    <span className="text-xl">🔍</span>
+                    <MonoIcon name="search" size={20} className="text-violet-600" />
                     <div className="text-left">
                       <p className="font-semibold">Analyse my CV</p>
                       <p className="text-xs text-zinc-400 font-normal">Get a match score and gap analysis first</p>
@@ -499,7 +500,7 @@ export default function CVAnalyser() {
                     disabled={rewriter.loading}
                     className="w-full py-4 bg-violet-600 hover:bg-violet-700 text-white text-sm font-medium rounded-xl transition-colors flex items-center justify-center gap-3"
                   >
-                    <span className="text-xl">✨</span>
+                    <MonoIcon name="sparkles" size={20} className="text-violet-600" />
                     <div className="text-left">
                       <p className="font-semibold">Rewrite & optimize CV</p>
                       <p className="text-xs text-violet-200 font-normal">Directly rewrite CV for this job</p>
@@ -533,7 +534,7 @@ export default function CVAnalyser() {
                         disabled={rewriter.loading}
                         className="flex-1 py-3 bg-violet-600 hover:bg-violet-700 text-white text-sm font-medium rounded-xl transition-colors"
                       >
-                        Now rewrite my CV ✨
+                        <span className="inline-flex items-center gap-1.5">Now rewrite my CV <MonoIcon name="sparkles" size={14} /></span>
                       </button>
                       <button
                         onClick={resetAll}
@@ -597,7 +598,7 @@ export default function CVAnalyser() {
             ) : (
               <div className="flex-1 flex items-center justify-center bg-zinc-50 rounded-xl border border-zinc-200 py-16">
                 <div className="text-center text-zinc-400">
-                  <p className="text-3xl mb-3">🔍</p>
+                  <div className="mb-3 flex justify-center text-zinc-400"><MonoIcon name="search" size={28} /></div>
                   <p className="text-sm">Upload a CV and job description to get started</p>
                 </div>
               </div>

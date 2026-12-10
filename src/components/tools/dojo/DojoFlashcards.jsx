@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useDojo } from '../../../hooks/useDojo'
 import { buildFlashcardsPrompt } from '../../../prompts/tools/dojoPrompt'
+import MonoIcon from '../../ui/MonoIcon'
 
 function parseFlashcards(text) {
   if (!text) return []
@@ -185,7 +186,7 @@ export default function DojoFlashcards() {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-3 text-center px-6 py-12 bg-[radial-gradient(circle_at_top,_rgba(37,99,235,0.16),_transparent_45%),_#020617]">
         <div className="w-16 h-16 bg-blue-950/70 text-blue-400 rounded-3xl flex items-center justify-center text-3xl shadow-inner mb-2 border border-blue-800">
-          🃏
+          <MonoIcon name="flashcards" size={22} />
         </div>
         <p className="text-base font-bold text-slate-100">Add sources first</p>
         <p className="text-xs sm:text-sm text-slate-400 max-w-xs leading-relaxed">
@@ -201,7 +202,7 @@ export default function DojoFlashcards() {
       <div className="px-4 sm:px-6 py-4 bg-slate-950/90 border-b border-blue-900/60 flex items-center justify-between flex-shrink-0 backdrop-blur-sm">
         <div>
           <h2 className="text-sm sm:text-base font-bold text-slate-100 flex items-center gap-2">
-            <span>🃏</span> Flashcards
+            <span><MonoIcon name="flashcards" size={22} /></span> Flashcards
           </h2>
           <p className="text-[11px] sm:text-xs font-medium text-blue-600 mt-0.5">Active recall & spaced repetition</p>
         </div>
@@ -231,7 +232,7 @@ export default function DojoFlashcards() {
         {!content && !isGenerating && (
           <div className="flex flex-col items-center justify-center my-auto gap-5 text-center max-w-sm mx-auto">
             <div className="w-16 h-16 bg-blue-100 text-blue-600 rounded-3xl flex items-center justify-center text-3xl shadow-md border border-blue-200">
-              🃏
+              <MonoIcon name="flashcards" size={22} />
             </div>
             <div>
               <p className="text-base font-bold text-slate-100">Ready to test your memory?</p>
@@ -243,7 +244,7 @@ export default function DojoFlashcards() {
               onClick={() => generateContent('flashcards', buildFlashcardsPrompt)}
               className="w-full sm:w-auto min-h-[48px] px-8 py-3.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-sm font-bold rounded-2xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
             >
-              <span>✨</span> Generate flashcards
+              <MonoIcon name="sparkles" size={15} /> Generate flashcards
             </button>
           </div>
         )}
@@ -263,7 +264,7 @@ export default function DojoFlashcards() {
         {content && cards.length === 0 && !isGenerating && (
           <div className="flex flex-col items-center justify-center my-auto gap-4 text-center max-w-sm mx-auto">
             <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-3xl flex items-center justify-center text-3xl shadow-md border border-amber-200">
-              ⚠️
+              <MonoIcon name="quiz" size={24} />
             </div>
             <div>
               <p className="text-base font-bold text-slate-100">Couldn't format flashcards</p>
@@ -325,7 +326,7 @@ export default function DojoFlashcards() {
         {sessionComplete && (
           <div className="flex flex-col items-center justify-center my-auto gap-5 text-center max-w-sm mx-auto animate-fade-in">
             <div className="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-3xl flex items-center justify-center text-4xl shadow-md border border-emerald-200">
-              🎉
+              <MonoIcon name="sparkles" size={26} />
             </div>
             <div>
               <h3 className="text-lg font-bold text-slate-100">Session Complete!</h3>

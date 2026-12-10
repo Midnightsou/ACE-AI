@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
 import {
   collection,
   addDoc,
@@ -10,12 +10,15 @@ import {
 import { db } from '../services/firebase'
 import { useDojoStore } from '../store/dojoStore'
 import { useUserStore } from '../store/userStore'
+import { useConversationStore } from '../store/conversationStore'
 
 import { buildDojoChatPrompt } from '../prompts/tools/dojoPrompt'
 import { buildPreferredLanguageInstruction } from '../prompts/language'
 import {
   loadToolMessages,
+  loadFormToolSession,
   saveDojoSession,
+  loadConversations,
   invalidateConversationCache,
 } from '../services/memory'
 
@@ -24,10 +27,6 @@ import {
   MODELS,
 } from '../services/deepseekClient'
 
-
-// ─────────────────────────────────────────────
-// Save Dojo chat without blocking the AI
-// ─────────────────────────────────────────────
 async function saveDojoChatToFirebase({
   uid,
   sessionIdRef,
@@ -35,91 +34,54 @@ async function saveDojoChatToFirebase({
   userMessage,
   assistantMessage,
 }) {
-  try {
-    let currentSessionId = sessionIdRef.current
+  let currentSessionId = sessionIdRef.current
 
-    // Create session only for a new Dojo chat
-    if (!currentSessionId) {
-      const ref = await addDoc(
-        collection(db, 'students', uid, 'conversations'),
-        {
-          type: 'tool',
-          toolId: 'dojo',
-          toolName: 'Dojo',
-          icon: '🥋',
-          title: previewTitle,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }
-      )
-
-      currentSessionId = ref.id
-      sessionIdRef.current = currentSessionId
-    }
-
-    // Save user message
-    await addDoc(
-      collection(
-        db,
-        'students',
-        uid,
-        'conversations',
-        currentSessionId,
-        'messages'
-      ),
+  if (!currentSessionId) {
+    const ref = await addDoc(
+      collection(db, 'students', uid, 'conversations'),
       {
-        role: 'user',
-        content: userMessage.content,
-        createdAt: serverTimestamp(),
-      }
-    )
-
-    // Save AI response
-    await addDoc(
-      collection(
-        db,
-        'students',
-        uid,
-        'conversations',
-        currentSessionId,
-        'messages'
-      ),
-      {
-        role: 'assistant',
-        content: assistantMessage.content,
-        createdAt: serverTimestamp(),
-      }
-    )
-
-    // Update conversation
-    await updateDoc(
-      doc(
-        db,
-        'students',
-        uid,
-        'conversations',
-        currentSessionId
-      ),
-      {
-        updatedAt: serverTimestamp(),
+        type: 'tool',
+        toolId: 'dojo',
+        toolName: 'Omnis',
+        icon: 'DOC',
         title: previewTitle,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       }
     )
-
-    invalidateConversationCache(uid)
-
-    return currentSessionId
-
-  } catch (err) {
-    console.error(
-      'Background Dojo Firebase save failed:',
-      err
-    )
-
-    throw err
+    currentSessionId = ref.id
+    sessionIdRef.current = currentSessionId
   }
-}
 
+  await addDoc(
+    collection(db, 'students', uid, 'conversations', currentSessionId, 'messages'),
+    {
+      role: 'user',
+      content: userMessage.content,
+      createdAt: serverTimestamp(),
+    }
+  )
+
+  await addDoc(
+    collection(db, 'students', uid, 'conversations', currentSessionId, 'messages'),
+    {
+      role: 'assistant',
+      content: assistantMessage.content,
+      createdAt: serverTimestamp(),
+    }
+  )
+
+  await updateDoc(
+    doc(db, 'students', uid, 'conversations', currentSessionId),
+    {
+      updatedAt: serverTimestamp(),
+      title: previewTitle,
+    }
+  )
+
+  invalidateConversationCache(uid)
+  return currentSessionId
+}
 
 export function useDojo() {
   const {
@@ -130,181 +92,105 @@ export function useDojo() {
     setMessages,
     setSessionId,
     setGeneratedContent,
+    setPodcastScript,
     generatedContent,
     clearSession,
   } = useDojoStore()
 
   const user = useUserStore((s) => s.user)
+  const setConversations = useConversationStore((s) => s.setConversations)
 
-  const [streamingContent, setStreamingContent] =
-    useState('')
-
+  const [streamingContent, setStreamingContent] = useState('')
   const [loading, setLoading] = useState(false)
+  const [generatingTab, setGeneratingTab] = useState(null)
 
-  const [generatingTab, setGeneratingTab] =
-    useState(null)
-
-
-  // Keep session ID available for background Firebase saving
   const sessionIdRef = useRef(sessionId || null)
 
   useEffect(() => {
     sessionIdRef.current = sessionId
   }, [sessionId])
 
-
   const readySources = sources.filter(
     (s) => !s.loading && !s.error && s.content
   )
 
-
-  async function streamFromAI(
-    systemPrompt,
-    userPrompt,
-    onChunk
-  ) {
+  async function streamFromAI(systemPrompt, userPrompt, onChunk) {
     return streamCompletion({
       model: MODELS.chat,
-
       messages: [
-        {
-          role: 'system',
-          content: systemPrompt,
-        },
-        {
-          role: 'user',
-          content: userPrompt,
-        },
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
       ],
-
       temperature: 0.5,
       maxTokens: 4096,
-
-      onChunk: (content) => {
-        onChunk?.(content)
-      },
+      onChunk: (content) => onChunk?.(content),
     })
   }
 
-
-  async function loadSession(sid) {
+  const loadSession = useCallback(async (sid) => {
     if (!user?.uid || !sid) return
 
     clearSession()
-
     setSessionId(sid)
     sessionIdRef.current = sid
 
     try {
-      const msgs = await loadToolMessages(
-        user.uid,
-        sid
-      )
+      const [msgs, savedState] = await Promise.all([
+        loadToolMessages(user.uid, sid),
+        loadFormToolSession(user.uid, sid),
+      ])
 
-      setMessages(msgs)
+      if (msgs?.length) setMessages(msgs)
 
+      if (savedState?.generatedContent) {
+        Object.entries(savedState.generatedContent).forEach(([key, val]) => {
+          if (val) setGeneratedContent(key, val)
+        })
+        if (savedState.generatedContent.podcast) {
+          setPodcastScript(savedState.generatedContent.podcast)
+        }
+      }
     } catch (err) {
-      console.error(
-        'Failed to load dojo session:',
-        err
-      )
+      console.error('Failed to load Omnis session:', err)
     }
-  }
+  }, [user?.uid, clearSession, setSessionId, setMessages, setGeneratedContent, setPodcastScript])
 
-
-  // ── Chat ────────────────────────────────────
   async function sendMessage(text) {
-    if (
-      !text.trim() ||
-      loading ||
-      readySources.length === 0
-    ) {
-      return
-    }
+    if (!text.trim() || loading || readySources.length === 0) return
 
-    const userMessage = {
-      role: 'user',
-      content: text,
-    }
-
-    // Show message immediately
+    const userMessage = { role: 'user', content: text }
     addMessage(userMessage)
-
     setLoading(true)
     setStreamingContent('')
 
-    const previewTitle =
-      `Dojo — ${text.slice(0, 40)}`
+    const firstSource = readySources[0]?.name?.slice(0, 24) || 'Session'
+    const previewTitle = `Omnis — ${firstSource}`
 
     try {
-      const systemPrompt = `${buildDojoChatPrompt(readySources)}
+      const systemPrompt = `${buildDojoChatPrompt(readySources)}\n\n${buildPreferredLanguageInstruction(user?.profile?.language)}`
 
-${buildPreferredLanguageInstruction(user?.profile?.language)}`
+      const cleanHistory = [...messages].slice(-10).map((m) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: typeof m.content === 'string' ? m.content : String(m.content || ''),
+      }))
 
-      const cleanHistory =
-        [...messages]
-          .slice(-10)
-          .map((m) => ({
-            role:
-              m.role === 'user'
-                ? 'user'
-                : 'assistant',
+      const fullContent = await streamCompletion({
+        model: MODELS.chat,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...cleanHistory,
+          { role: 'user', content: text },
+        ],
+        temperature: 0.5,
+        maxTokens: 4096,
+        onChunk: (chunk) => setStreamingContent(chunk),
+      })
 
-            content:
-              typeof m.content === 'string'
-                ? m.content
-                : String(m.content || ''),
-          }))
-
-
-      // ─────────────────────────────────────
-      // CALL AI IMMEDIATELY
-      // NO FIREBASE BEFORE THIS
-      // ─────────────────────────────────────
-
-      const fullContent =
-        await streamCompletion({
-          model: MODELS.chat,
-
-          messages: [
-            {
-              role: 'system',
-              content: systemPrompt,
-            },
-
-            ...cleanHistory,
-
-            {
-              role: 'user',
-              content: text,
-            },
-          ],
-
-          temperature: 0.5,
-          maxTokens: 4096,
-
-          onChunk: (chunk) =>
-            setStreamingContent(chunk),
-        })
-
-
-      const assistantMessage = {
-        role: 'assistant',
-        content: fullContent,
-      }
-
-      // Show AI response
+      const assistantMessage = { role: 'assistant', content: fullContent }
       addMessage(assistantMessage)
-
       setStreamingContent('')
 
-
-      // ─────────────────────────────────────
-      // SAVE TO FIREBASE IN BACKGROUND
-      // ─────────────────────────────────────
-
       const uid = user?.uid
-
       if (uid) {
         saveDojoChatToFirebase({
           uid,
@@ -315,138 +201,79 @@ ${buildPreferredLanguageInstruction(user?.profile?.language)}`
         })
           .then((savedSessionId) => {
             if (savedSessionId) {
-              sessionIdRef.current =
-                savedSessionId
-
+              sessionIdRef.current = savedSessionId
               setSessionId(savedSessionId)
+              loadConversations(uid).then(setConversations).catch(() => {})
             }
           })
-          .catch((err) => {
-            console.error(
-              'Failed to save Dojo chat:',
-              err
-            )
-          })
+          .catch((err) => console.error('Failed to save Omnis chat:', err))
       }
-
     } catch (err) {
       setStreamingContent('')
-
       addMessage({
         role: 'assistant',
-        content:
-          'Something went wrong. Check your connection and try again.',
+        content: 'Something went wrong. Check your connection and try again.',
       })
-
-      console.error(
-        'Dojo chat error:',
-        err
-      )
-
+      console.error('Omnis chat error:', err)
     } finally {
       setLoading(false)
       setStreamingContent('')
     }
   }
 
-
-  // ── Generate tab content ────────────────────
-  async function generateContent(
-    tab,
-    promptBuilder
-  ) {
+  async function generateContent(tab, promptBuilder) {
     if (readySources.length === 0) return
 
     setGeneratingTab(tab)
-
     setGeneratedContent(tab, '')
 
     try {
-      const {
+      const { system, user: userPrompt } = promptBuilder(readySources)
+
+      const fullContent = await streamFromAI(
         system,
-        user: userPrompt,
-      } = promptBuilder(readySources)
-
-      // AI runs immediately
-      const fullContent =
-        await streamFromAI(
-          system,
-          userPrompt,
-          (chunk) =>
-            setGeneratedContent(
-              tab,
-              chunk
-            )
-        )
-
-      setGeneratedContent(
-        tab,
-        fullContent
+        userPrompt,
+        (chunk) => setGeneratedContent(tab, chunk)
       )
 
-
-      // ─────────────────────────────────────
-      // BACKGROUND SAVE
-      // ─────────────────────────────────────
+      setGeneratedContent(tab, fullContent)
 
       const uid = user?.uid
-
       if (uid) {
-        const store =
-          useDojoStore.getState()
-
+        const store = useDojoStore.getState()
+        const firstSource = readySources[0]?.name?.slice(0, 24) || 'Study Deck'
         saveDojoSession(
           uid,
           sessionIdRef.current,
           {
-            generatedContent:
-              store.generatedContent,
-
-            sourceMetadata:
-              store.getSourceMetadata(),
+            title: `Omnis — ${firstSource}`,
+            toolName: 'Omnis',
+            generatedContent: store.generatedContent,
+            sourceMetadata: store.getSourceMetadata(),
           }
         )
           .then((savedSessionId) => {
             if (savedSessionId) {
-              sessionIdRef.current =
-                savedSessionId
-
+              sessionIdRef.current = savedSessionId
               setSessionId(savedSessionId)
+              loadConversations(uid).then(setConversations).catch(() => {})
             }
           })
-          .catch((err) => {
-            console.error(
-              'Failed to save Dojo content:',
-              err
-            )
-          })
+          .catch((err) => console.error('Failed to save Omnis content:', err))
       }
-
     } catch (err) {
-      setGeneratedContent(
-        tab,
-        'Failed to generate. Try again.'
-      )
-
-      console.error(
-        `Dojo generate ${tab} error:`,
-        err
-      )
-
+      setGeneratedContent(tab, 'Failed to generate. Try again.')
+      console.error(`Omnis generate ${tab} error:`, err)
     } finally {
       setGeneratingTab(null)
     }
   }
 
-
   function startNewSession() {
     clearSession()
-
     setSessionId(null)
-
     sessionIdRef.current = null
   }
-
 
   return {
     messages,
@@ -455,11 +282,9 @@ ${buildPreferredLanguageInstruction(user?.profile?.language)}`
     generatingTab,
     generatedContent,
     readySources,
-
     sendMessage,
     generateContent,
     streamFromAI,
-
     loadSession,
     startNewSession,
   }

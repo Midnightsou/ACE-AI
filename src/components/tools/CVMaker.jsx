@@ -5,6 +5,7 @@ import { useToolSession } from '../../hooks/useToolSession'
 import { useLocation } from 'react-router-dom'
 import { useCVChat } from '../../hooks/useCVChat'
 import ToolLayout from './ToolLayout'
+import MonoIcon from '../ui/MonoIcon'
 import CVRenderer from './CVRenderer'
 import CVStylePicker from './CVStylePicker'
 import CVChat from './CVChat'
@@ -476,7 +477,7 @@ export default function CVMaker() {
               /* Placeholder when no CV exists yet */
               <div className="flex-1 flex items-center justify-center bg-zinc-50 rounded-xl border border-zinc-200 py-16">
                 <div className="text-center text-zinc-400">
-                  <p className="text-3xl mb-3">📄</p>
+                  <div className="mb-3 flex justify-center text-zinc-400"><MonoIcon name="file" size={28} /></div>
                   <p className="text-sm">Your CV will appear here</p>
                 </div>
               </div>

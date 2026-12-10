@@ -90,25 +90,54 @@ ${NO_MARKDOWN_RULE}`,
   }
 }
 
-export function buildPodcastPrompt(sources) {
+export const PODCAST_HOSTS = {
+  english: {
+    host1: { name: "Alex", upper: "ALEX", gender: "female", role: "curious host who asks great questions and reacts naturally" },
+    host2: { name: "Sam", upper: "SAM", gender: "male", role: "knowledgeable explainer who uses clear everyday analogies" },
+    directive: "Write the entire conversation in clear, natural, engaging Nigerian-friendly English.",
+  },
+  pidgin: {
+    host1: { name: "Michael", upper: "MICHAEL", gender: "male", role: "sharp, curious co-host who breaks down big ideas in relatable Lagos street-smart Pidgin" },
+    host2: { name: "Sarah", upper: "SARAH", gender: "female", role: "warm, brilliant explainer who connects the points clearly in expressive Nigerian Pidgin" },
+    directive: "Write the entire conversation in natural, expressive Nigerian Pidgin English (authentic Lagos/Wazobia conversational flow, natural reactions like 'Omo', 'Wait first', 'Abi?'). Keep technical terms accurate.",
+  },
+  yoruba: {
+    host1: { name: "Femi", upper: "FEMI", gender: "male", role: "inquisitive co-host who asks thoughtful questions in fluent Yoruba" },
+    host2: { name: "Temitope", upper: "TEMITOPE", gender: "female", role: "articulate, warm teacher who explains the concepts clearly in fluent Yoruba" },
+    directive: "Write the entire conversation in natural, fluent Yoruba (with proper tone marks where helpful and clear Yoruba explanations of key concepts).",
+  },
+  hausa: {
+    host1: { name: "Garuba", upper: "GARUBA", gender: "male", role: "curious co-host who asks insightful questions in fluent Hausa" },
+    host2: { name: "Amina", upper: "AMINA", gender: "female", role: "knowledgeable, engaging explainer who breaks down the ideas clearly in fluent Hausa" },
+    directive: "Write the entire conversation in natural, fluent Hausa (clear, conversational Hausa explanations of key concepts).",
+  },
+}
+
+export function buildPodcastPrompt(sources, language = "english") {
   const sourceContext = sources
     .map((s, i) => `=== SOURCE ${i + 1}: ${s.name} ===\n${s.content}`)
     .join('\n\n')
 
+  const langKey = String(language || "english").toLowerCase()
+  const cfg = PODCAST_HOSTS[langKey] || PODCAST_HOSTS.english
+
   return {
-    system: `You are a podcast script writer. Write a natural conversation between two hosts.
+    system: `You are a podcast script writer. Write a natural, lively conversation between two hosts:
 
-ALEX — curious, asks great and weirdquestions, gets genuinely surprised
-SAM — knowledgeable, explains clearly, uses good analogies and puns
+${cfg.host1.upper} (${cfg.host1.name}) — ${cfg.host1.role}
+${cfg.host2.upper} (${cfg.host2.name}) — ${cfg.host2.role}
 
-Make it feel like a real conversation. Include moments of "wait, say that again" and genuine reactions. Cover all major ideas from the sources. Aim for 800-1200 words.
+LANGUAGE INSTRUCTION:
+${cfg.directive}
 
-Format EXACTLY — no variation:
-ALEX: [dialogue]
-SAM: [dialogue]
+Make it feel like a real conversation with natural back-and-forth reactions. Cover all major ideas from the sources accurately. Aim for 750-1100 words.
+
+Format EXACTLY — every spoken line must start with ${cfg.host1.upper}: or ${cfg.host2.upper}:
+${cfg.host1.upper}: [dialogue]
+${cfg.host2.upper}: [dialogue]
 
 ${NO_MARKDOWN_RULE}`,
-    user: `Write an engaging podcast about these sources:\n\n${sourceContext}`,
+    user: `Write an engaging podcast in ${langKey} between ${cfg.host1.name} and ${cfg.host2.name} about these sources:\n\n${sourceContext}`,
   }
 }
 

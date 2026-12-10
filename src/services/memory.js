@@ -225,7 +225,10 @@ export async function getMessageCount(uid) {
   const snap = await getDoc(doc(db, 'students', uid))
   if (!snap.exists()) return 0
   const data = snap.data()
-  const cooldownUntil = Date.parse(data.messageCooldownUntil || '')
+  const FIVE_HOURS = 5 * 60 * 60 * 1000
+    const cooldownUntil = Date.parse(data.messageCooldownUntil || '')
+    const windowStart = Date.parse(data.messageWindowStart || '')
+    const windowExpired = plan.id === 'free' && Number.isFinite(windowStart) && (windowStart + FIVE_HOURS) <= now
   if (Number.isFinite(cooldownUntil) && cooldownUntil > Date.now()) {
     return data.dailyMessageCount || 0
   }
@@ -294,7 +297,7 @@ export async function reserveMessageSlot(uid) {
     }
 
     const isNewDay = data.lastMessageReset !== today
-    const count = isNewDay || (
+    const count = isNewDay || windowExpired || (
       plan.id === 'free' &&
       Number.isFinite(cooldownUntil) &&
       cooldownUntil <= now
@@ -319,14 +322,18 @@ export async function reserveMessageSlot(uid) {
     }
 
     const nextCount = count + 1
+    const activeWindowStart = plan.id === 'free'
+      ? (count === 0 || !Number.isFinite(windowStart) || windowExpired ? now : windowStart)
+      : null
     const nextCooldown = plan.id === 'free' && nextCount >= plan.limits.dailyMessages
-      ? now + 5 * 60 * 60 * 1000
+      ? (activeWindowStart + FIVE_HOURS)
       : null
 
     transaction.update(userRef, {
       dailyMessageCount: nextCount,
       lastMessageReset: today,
       lastActive: new Date(now).toISOString(),
+      messageWindowStart: activeWindowStart ? new Date(activeWindowStart).toISOString() : null,
       messageCooldownUntil: nextCooldown ? new Date(nextCooldown).toISOString() : null,
     })
 

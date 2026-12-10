@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { getAvailableVoices, pickVoices } from '../../../services/podcast'
-import { buildDojoPodcastMp3, createAceSpeaker } from '../../../utils/aceVoice'
+import { buildDojoPodcastMp3, createAceSpeaker, getNeuralVoiceForSegment } from '../../../utils/aceVoice'
 
-export default function PodcastPlayer({ segments }) {
+export default function PodcastPlayer({ segments, ttsLanguage = 'en-NG' }) {
   const [voices, setVoices] = useState({ alex: null, sam: null })
   const [currentIndex, setCurrentIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -24,7 +24,7 @@ export default function PodcastPlayer({ segments }) {
   useEffect(() => {
     speakerRef.current = createAceSpeaker({
       getSettings: () => ({ presetId: 'natural', rate: 1 }),
-      getLanguage: () => 'en-NG',
+      getLanguage: () => ttsLanguage,
       onFallbackNotice: setNotice,
       onCloudSuccess: () => setNotice(''),
     })
@@ -58,14 +58,15 @@ export default function PodcastPlayer({ segments }) {
       setCurrentIndex(segmentIndex)
 
       const segment = segments[segmentIndex]
-      const isAlex = segment.speaker === 'ALEX'
-      const deviceVoice = isAlex ? voicesRef.current.alex : voicesRef.current.sam
+      const isHost1 = segment.slot === 'host1' || segment.speaker === 'ALEX'
+      const isMale = segment.gender === 'male'
+      const deviceVoice = isMale ? voicesRef.current.sam : voicesRef.current.alex
       try {
         await speakerRef.current.speak(segment.text, {
-          language: 'en-NG',
-          voice: isAlex ? 'en-NG-EzinneNeural' : 'en-NG-AbeoNeural',
+          language: String(ttsLanguage || 'en').split('-')[0].toLowerCase(),
+          voice: getNeuralVoiceForSegment(segment, ttsLanguage),
           deviceVoiceURI: deviceVoice?.voiceURI,
-          rate: isAlex ? '-5%' : '-10%',
+          rate: isHost1 ? '-5%' : '-8%',
         })
       } catch {
         setActionMessage('Could not play this podcast segment.')
@@ -124,7 +125,7 @@ export default function PodcastPlayer({ segments }) {
     setActionMessage('')
     try {
       const blob = await buildDojoPodcastMp3(segments, {
-        language: 'en-NG',
+        language: ttsLanguage,
         onProgress: (completed, total) => setMp3Progress(Math.round((completed / total) * 100)),
       })
       setMp3Blob(blob)
@@ -164,7 +165,7 @@ export default function PodcastPlayer({ segments }) {
   }
 
   const current = segments[currentIndex]
-  const isAlex = current?.speaker === 'ALEX'
+  const isAlex = current?.slot === 'host1' || current?.speaker === 'ALEX'
   const progress = segments.length > 0 ? ((currentIndex) / segments.length) * 100 : 0
 
   if (loading) {
@@ -184,14 +185,15 @@ export default function PodcastPlayer({ segments }) {
       </p>
 
       {/* Now speaking */}
-      <div className={`rounded-2xl p-4 border ${isAlex ? 'bg-violet-50 border-violet-200' : 'bg-zinc-50 border-zinc-200'}`}>
+      <div style={{ backgroundColor: isAlex ? "#f5f3ff" : "#f4f4f5", color: "#18181b" }}
+        className={`rounded-2xl p-4 border ${isAlex ? 'border-violet-200' : 'border-zinc-200'}`}>
         <div className="flex items-center gap-3 mb-2">
           <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ${isAlex ? 'bg-violet-600' : 'bg-zinc-700'}`}>
-            {current?.speaker?.[0] || 'A'}
+            {(current?.displayName || current?.speaker || 'A')[0]}
           </div>
           <div>
             <p className={`text-xs font-bold ${isAlex ? 'text-violet-700' : 'text-zinc-700'}`}>
-              {isAlex ? 'Alex (Host)' : 'Sam (Guest)'}
+              {current?.displayName || (isAlex ? 'Alex' : 'Sam')}
             </p>
             <p className="text-xs text-zinc-400">
               Segment {currentIndex + 1} of {segments.length}
@@ -212,7 +214,7 @@ export default function PodcastPlayer({ segments }) {
             </div>
           )}
         </div>
-        <p className="text-sm text-zinc-700 leading-relaxed">
+        <p style={{ color: "#27272a" }} className="text-sm leading-relaxed">
           {current?.text}
         </p>
       </div>
@@ -268,9 +270,7 @@ export default function PodcastPlayer({ segments }) {
 
       {/* Voice info */}
       <div className="flex items-center justify-center gap-4 text-xs text-zinc-400">
-        <span>Alex → Nigerian neural voice</span>
-        <span>·</span>
-        <span>Sam → Nigerian neural voice</span>
+        <span>Localized Nigerian Neural Voices</span>
       </div>
 
       <div className="flex flex-wrap items-center justify-center gap-2">
@@ -308,8 +308,8 @@ export default function PodcastPlayer({ segments }) {
                 : 'hover:bg-zinc-50'
               }`}
           >
-            <span className={`font-bold flex-shrink-0 mt-0.5 w-8 ${seg.speaker === 'ALEX' ? 'text-violet-600' : 'text-zinc-500'}`}>
-              {seg.speaker === 'ALEX' ? 'Alex' : 'Sam'}
+            <span className={`font-bold flex-shrink-0 mt-0.5 w-16 ${seg.slot === 'host1' ? 'text-violet-600' : 'text-zinc-500'}`}>
+              {seg.displayName || seg.speaker}
             </span>
             <span className="text-zinc-600 line-clamp-2">{seg.text}</span>
           </button>

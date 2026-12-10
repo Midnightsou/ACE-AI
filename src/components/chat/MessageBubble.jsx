@@ -1,5 +1,6 @@
 import { memo, useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { getMessageReaction, saveMessageReaction } from '../../services/usageTracker'
 import { useUserStore } from '../../store/userStore'
 import { useToast } from '../ui/Toast'
 
@@ -117,6 +118,52 @@ const MessageBubble = memo(function MessageBubble({ message, index, onEdit, onVe
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(message.content)
   const [copying, setCopying] = useState(false)
+  const msgKey = message.id || `msg_${index}_${String(message.content || '').slice(0, 24)}`
+  const [reaction, setReaction] = useState(() => getMessageReaction(msgKey)?.type || null)
+  const [showDislikeModal, setShowDislikeModal] = useState(false)
+  const [selectedReason, setSelectedReason] = useState('')
+  const [otherReason, setOtherReason] = useState('')
+  const [feedbackSent, setFeedbackSent] = useState(false)
+
+  const DISLIKE_REASONS = [
+    "Inaccurate or wrong facts",
+    "Wrong language or mixed languages",
+    "Too slow or response cut off",
+    "Didn't follow my instructions",
+    "Too long or hard to follow",
+    "Other",
+  ]
+
+  function handleLike() {
+    const next = reaction === 'like' ? null : 'like'
+    setReaction(next)
+    saveMessageReaction(msgKey, next ? { type: 'like' } : null)
+  }
+
+  function handleDislikeClick() {
+    if (reaction === 'dislike') {
+      setReaction(null)
+      saveMessageReaction(msgKey, null)
+      return
+    }
+    setSelectedReason('')
+    setOtherReason('')
+    setFeedbackSent(false)
+    setShowDislikeModal(true)
+  }
+
+  function handleSubmitDislikeFeedback(e) {
+    e.preventDefault()
+    const finalReason = selectedReason === 'Other' ? (otherReason.trim() || 'Other') : (selectedReason || otherReason.trim())
+    if (!finalReason) return
+    setReaction('dislike')
+    saveMessageReaction(msgKey, { type: 'dislike', reason: finalReason })
+    setFeedbackSent(true)
+    window.setTimeout(() => {
+      setShowDislikeModal(false)
+      setFeedbackSent(false)
+    }, 1200)
+  }
   const textareaRef = useRef(null)
   const [now, setNow] = useState(null)
   const versions = message.versions || []
@@ -246,6 +293,30 @@ const MessageBubble = memo(function MessageBubble({ message, index, onEdit, onVe
                 </svg>
               </button>
               {!isUser && (
+                <>
+                  <button
+                    onClick={handleLike}
+                    title="Helpful"
+                    aria-label="Like message"
+                    className={`text-xs transition-colors ${reaction === 'like' ? 'text-emerald-500' : 'text-zinc-400 hover:text-zinc-700'}`}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill={reaction === 'like' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M7 10v12M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+                    </svg>
+                  </button>
+                  <button
+                    onClick={handleDislikeClick}
+                    title="Not helpful"
+                    aria-label="Dislike message"
+                    className={`text-xs transition-colors ${reaction === 'dislike' ? 'text-red-500' : 'text-zinc-400 hover:text-zinc-700'}`}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill={reaction === 'dislike' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M17 14V2M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
+                    </svg>
+                  </button>
+                </>
+              )}
+              {!isUser && (
                 <button
                   onClick={() => onShare?.(message)}
                   disabled={sharing}
@@ -307,8 +378,92 @@ const MessageBubble = memo(function MessageBubble({ message, index, onEdit, onVe
           {user?.profile?.name?.[0]?.toUpperCase() || 'U'}
         </div>
       )}
+
+      {showDislikeModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setShowDislikeModal(false)}
+        >
+          <div
+            style={{ backgroundColor: "#18181b", color: "#f4f4f5" }}
+            className="w-full max-w-sm rounded-2xl border border-zinc-700 p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {feedbackSent ? (
+              <div className="py-6 text-center flex flex-col items-center gap-2">
+                <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                </div>
+                <p className="text-sm font-semibold text-white">Your feedback has been received</p>
+                <p className="text-xs text-zinc-400">Thanks for helping Ace improve.</p>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitDislikeFeedback} className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-semibold text-white">Why did you dislike this?</p>
+                  <button
+                    type="button"
+                    onClick={() => setShowDislikeModal(false)}
+                    className="text-zinc-400 hover:text-white text-xs px-1"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  {DISLIKE_REASONS.map((reason) => (
+                    <button
+                      key={reason}
+                      type="button"
+                      onClick={() => setSelectedReason(reason)}
+                      className={`w-full text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
+                        selectedReason === reason
+                          ? 'border-violet-500 bg-violet-600/20 text-white font-medium'
+                          : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
+                      }`}
+                    >
+                      {reason}
+                    </button>
+                  ))}
+                </div>
+
+                {selectedReason === 'Other' && (
+                  <textarea
+                    rows={2}
+                    value={otherReason}
+                    onChange={(e) => setOtherReason(e.target.value)}
+                    placeholder="Tell us what went wrong..."
+                    autoFocus
+                    className="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-500"
+                  />
+                )}
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowDislikeModal(false)}
+                    className="px-3 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!selectedReason || (selectedReason === 'Other' && !otherReason.trim())}
+                    className="px-4 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-xs font-semibold text-white"
+                  >
+                    Submit feedback
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 })
 
+// Compact Dislike Feedback Modal rendered inline when triggered
 export default MessageBubble

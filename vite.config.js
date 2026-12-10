@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), '')
   const speechServiceUrl = env.LITEPARSE_URL || 'https://ace-ocr-server.onrender.com'
-  const proxyHeaders = { 'x-secret': env.LITEPARSE_SECRET || '' }
+  const cleanSecret = (env.LITEPARSE_SECRET || '').trim().replace(/^["']|["']$/g, '')
+  const proxyHeaders = cleanSecret ? { 'x-secret': cleanSecret } : {}
+  const naijaAsrKey = (env.NAIJA_ASR_KEY || env.VITE_NAIJA_ASR_KEY || '').trim().replace(/^["']|["']$/g, '')
   const deepseekKey = env.DEEPSEEK_API_KEY || env.VITE_DEEPSEEK_API_KEY
   const serperKey = env.SERPER_API_KEY || env.VITE_SERPER_API_KEY
   const hfKey = env.HF_API_KEY || env.VITE_HF_API_KEY
@@ -42,12 +44,21 @@ export default defineConfig(({ mode }) => {
             ? { Authorization: `Bearer ${hfKey}`, 'Content-Type': 'application/json' }
             : {},
         },
-        '/api/tts': {
-          target: speechServiceUrl,
-          changeOrigin: true,
-          rewrite: (path) => path.replace(/^\/api\/tts/, '/tts'),
-          headers: proxyHeaders,
-        },
+        '/api/tts': naijaAsrKey
+          ? {
+              target: 'https://asr.naijallm.com',
+              changeOrigin: true,
+              rewrite: () => '/v1/audio/speech',
+              headers: {
+                Authorization: `Bearer ${naijaAsrKey}`,
+              },
+            }
+          : {
+              target: speechServiceUrl,
+              changeOrigin: true,
+              rewrite: (path) => path.replace(/^\/api\/tts/, '/tts'),
+              headers: proxyHeaders,
+            },
         '/api/ocr': {
           target: speechServiceUrl,
           changeOrigin: true,
@@ -108,7 +119,6 @@ export default defineConfig(({ mode }) => {
         'html2pdf.js',
         'mammoth',
         'plotly.js-dist-min',
-        'tesseract.js',
       ],
     },
   }
